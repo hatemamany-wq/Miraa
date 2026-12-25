@@ -1,0 +1,13 @@
+import {build} from 'esbuild';
+import {cp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+const output='native-web';
+await rm(output,{recursive:true,force:true});await mkdir(output,{recursive:true});
+await cp('assets',`${output}/assets`,{recursive:true});
+await cp('mobile-settings.js',`${output}/mobile-settings.js`);
+await cp('firebase-config.js',`${output}/firebase-config.js`);
+await cp('manifest.webmanifest',`${output}/manifest.webmanifest`);
+for(const page of ['support.html','privacy.html','delete-account.html'])await cp(page,`${output}/${page}`);
+const html=(await readFile('index.html','utf8')).replace('src="app.js"','src="mobile.js"').replace('</head>','<link rel="stylesheet" href="mobile.css"><script src="mobile-settings.js"></script></head>');
+await writeFile(`${output}/index.html`,html);await cp('mobile.css',`${output}/mobile.css`);
+await build({entryPoints:['scripts/mobile-entry.js'],bundle:true,format:'esm',target:['safari15','chrome107'],outfile:`${output}/mobile.js`,minify:true,plugins:[{name:'bundle-firebase',setup(b){b.onResolve({filter:/^https:\/\/www\.gstatic\.com\/firebasejs\/10\.14\.1\/firebase-(.+)\.js$/},async args=>{const name=args.path.match(/firebase-([^/]+)\.js$/)[1];return b.resolve(`firebase/${name}`,{resolveDir:process.cwd(),kind:'import-statement'});});}}]});
+console.log('Bundled local mobile UI and Firebase SDK; no remote executable scripts.');

@@ -2,29 +2,94 @@ rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
   function signedIn() { return request.auth != null; }
-  function own() { return signedIn() && request.resource.data.authorId == request.auth.uid; }
+  function staff() { return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)) && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.enabled == true && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role','owner') in ['owner','moderator']; }
+  function role() { return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.get('role','owner'); }
+  function finance() { return staff() && role() in ['owner']; }
+  function moderator() { return staff() && role() in ['owner','moderator']; }
+  function activeMember() { return signedIn() && (get(/databases/$(database)/documents/memberProfiles/$(request.auth.uid)).data.status == 'active' || (get(/databases/$(database)/documents/memberProfiles/$(request.auth.uid)).data.status == 'suspended' && get(/databases/$(database)/documents/memberProfiles/$(request.auth.uid)).data.get('suspendedUntil',0) <= request.time.toMillis())) && get(/databases/$(database)/documents/memberProfiles/$(request.auth.uid)).data.termsVersion == '2026-11-08-v2-16plus'; }
+  function writer() { return activeMember() && get(/databases/$(database)/documents/memberProfiles/$(request.auth.uid)).data.memberType == 'writer'; }
+  function publisher() { return activeMember() && get(/databases/$(database)/documents/memberProfiles/$(request.auth.uid)).data.memberType in ['writer','influencer']; }
+  function validReply() { let c = get(/databases/$(database)/documents/comments/$(request.resource.data.replyTo)).data; return c.authorId != request.auth.uid && c.kind == request.resource.data.kind && c.target == request.resource.data.target && ((c.kind == 'story' && get(/databases/$(database)/documents/stories/$(c.target)).data.authorId == request.auth.uid) || (c.kind == 'chapter' && get(/databases/$(database)/documents/chapters/$(c.target)).data.authorId == request.auth.uid)); }
+  function own() { return activeMember() && request.resource.data.authorId == request.auth.uid; }
   function limitedText(t,n) { return t is string && t.size() <= n; }
+  function pending() { return request.resource.data.moderationStatus == 'pending' && request.resource.data.createdAt == request.time; }
+  function readable() { return (resource.data.get('moderationStatus','pending') == 'published' && resource.data.get('ageRating','unrated') == 'general') || staff() || (signedIn() && resource.data.authorId == request.auth.uid); }
+  match /chessTournaments/{id} { allow read: if true; allow write: if false; }
+  match /chessGames/{id} { allow read: if true; allow write: if false; }
+  match /dailyPlayers/{id} { allow read: if true; allow write: if false; }
+  match /dailyHonours/{id} { allow read: if true; allow write: if false; }
+  match /messagePreferences/{uid} { allow read: if signedIn() && request.auth.uid == uid; allow write: if false; }
+  match /privateReports/{id} { allow read: if moderator(); allow write: if false; }
+  match /privateReportEvidence/{reportId}/chunks/{chunk} { allow read: if moderator(); allow write: if false; }
+  match /conversations/{id} {
+   allow read: if activeMember() && request.auth.uid in resource.data.members;
+   allow write: if false;
+   match /messages/{messageId} {
+    allow read: if activeMember() && request.auth.uid in get(/databases/$(database)/documents/conversations/$(id)).data.members;
+    allow write: if false;
+   }
+  }
+  match /competitions/{id} { allow read: if true; allow write: if false; }
+  match /competitionEntries/{id} { allow read: if true; allow write: if false; }
+  match /competitionHonours/{id} { allow read: if true; allow write: if false; }
+  match /competitionVotes/{id} { allow read: if finance() || (signedIn() && resource.data.memberId == request.auth.uid); allow write: if false; }
+  match /siteSettings/{id} { allow read: if id == 'public'; allow write: if false; }
   match /users/{uid} {
-   allow read, create, update, delete: if signedIn() && request.auth.uid == uid;
+   allow read: if finance() || (signedIn() && request.auth.uid == uid);
+   allow create, update: if activeMember() && request.auth.uid == uid && request.resource.data.keys().hasOnly(['displayName','createdAt']);
+   allow delete: if false;
+   match /blocks/{blockedId} {
+    allow read: if signedIn() && request.auth.uid == uid;
+    allow create, update: if activeMember() && request.auth.uid == uid && blockedId != uid && request.resource.data.keys().hasOnly(['createdAt']) && request.resource.data.createdAt == request.time;
+    allow delete: if signedIn() && request.auth.uid == uid;
+   }
+  }
+  match /memberProfiles/{uid} {
+   allow read: if staff() || (signedIn() && request.auth.uid == uid);
+   allow write: if false;
   }
   match /stories/{id} {
-   allow read: if true;
-   allow create: if own() && request.resource.data.keys().hasOnly(['title','body','type','cover','author','authorId','createdAt']) && request.resource.data.type in ['short','novel'] && limitedText(request.resource.data.title,160) && limitedText(request.resource.data.body,100000);
+   allow read: if readable();
+   allow create: if writer() && own() && pending() && request.resource.data.keys().hasOnly(['moderationStatus','proposedAgeRating','title','shareExcerpt','body','type','cover','author','authorId','createdAt']) && (!('shareExcerpt' in request.resource.data) || limitedText(request.resource.data.shareExcerpt,240)) && request.resource.data.proposedAgeRating in ['general','teen13','teen16','adult18'] && request.resource.data.type in ['short','novel','children'] && limitedText(request.resource.data.title,160) && request.resource.data.title.size() >= 3 && limitedText(request.resource.data.body,100000) && limitedText(request.resource.data.cover,4000) && request.resource.data.cover.size() > 0;
    allow update, delete: if false;
   }
   match /chapters/{id} {
-   allow read: if true;
-   allow create: if own() && request.resource.data.keys().hasOnly(['storyId','number','title','body','authorId','createdAt']) && request.resource.data.number is int && request.resource.data.number > 0 && limitedText(request.resource.data.body,100000) && get(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data.authorId == request.auth.uid;
+   allow read: if readable();
+   allow create: if writer() && own() && pending() && request.resource.data.keys().hasOnly(['moderationStatus','storyId','number','title','body','authorId','createdAt']) && request.resource.data.number is int && request.resource.data.number > 0 && limitedText(request.resource.data.body,100000) && getAfter(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data.authorId == request.auth.uid && getAfter(/databases/$(database)/documents/stories/$(request.resource.data.storyId)).data.moderationStatus != 'hidden';
    allow update, delete: if false;
   }
   match /comments/{id} {
-   allow read: if true;
-   allow create: if own() && request.resource.data.keys().hasOnly(['kind','target','body','author','authorId','createdAt']) && request.resource.data.kind in ['story','chapter','audio','video'] && limitedText(request.resource.data.body,3000);
+   allow read: if readable();
+   allow create: if own() && pending() && request.resource.data.keys().hasOnly(['moderationStatus','kind','target','body','author','authorId','createdAt','replyTo']) && request.resource.data.kind in ['story','chapter','audio','video'] && limitedText(request.resource.data.body,3000) && request.resource.data.body.size() >= 1 && (!('replyTo' in request.resource.data) || validReply());
    allow update, delete: if false;
   }
+  match /admins/{uid} {
+   allow get: if signedIn() && request.auth.uid == uid;
+   allow list: if staff() && role() == 'owner';
+   allow write: if false;
+  }
+  match /activity/{uid} {
+   allow read: if finance() || (signedIn() && request.auth.uid == uid);
+   allow write: if false;
+  }
+  match /rewards/{id} {
+   allow read: if finance() || (signedIn() && resource.data.memberId == request.auth.uid);
+   allow write: if false;
+  }
+  match /withdrawals/{id} { allow read: if finance() || (signedIn() && resource.data.memberId == request.auth.uid); allow write: if false; }
+  match /rewardFinance/{id} { allow read: if finance(); allow write: if false; }
+  match /rewardLedger/{id} { allow read: if finance(); allow write: if false; }
+  match /reports/{id} { allow read: if moderator() || (signedIn() && resource.data.reporterId == request.auth.uid); allow write: if false; }
+  match /contentReviews/{id} { allow read: if moderator(); allow write: if false; }
+  match /moderationArchive/{id} { allow read: if moderator(); allow write: if false; }
+  match /moderationAudit/{id} { allow read: if staff() && role() == 'owner'; allow write: if false; }
+  match /mediaBlocks/{id} { allow read,write: if false; }
   match /{kind}/{id} {
-   allow read: if kind in ['audios','videos','listings'];
-   allow create: if kind in ['audios','videos','listings'] && own() && limitedText(request.resource.data.title,160);
+   allow read: if kind in ['audios','videos','listings'] && readable();
+   allow create: if own() && pending() && limitedText(request.resource.data.title,160) && request.resource.data.title.size() >= 3 && (
+    (kind in ['audios','videos'] && publisher() && request.resource.data.keys().hasOnly(['moderationStatus','proposedAgeRating','title','url','author','authorId','createdAt','category']) && request.resource.data.proposedAgeRating in ['general','teen13','teen16','adult18'] && limitedText(request.resource.data.url,4000) && request.resource.data.url.size() > 0 && (!('category' in request.resource.data) || (kind == 'audios' && request.resource.data.category in ['story','poetry','singing']))) ||
+    (kind == 'listings' && writer() && request.resource.data.keys().hasOnly(['moderationStatus','title','description','right','author','authorId','createdAt']) && limitedText(request.resource.data.description,10000) && limitedText(request.resource.data.right,160))
+   );
    allow update, delete: if false;
   }
  }

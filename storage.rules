@@ -1,9 +1,33 @@
 rules_version = '2';
 service firebase.storage {
- match /b/{bucket}/o {
-  match /{kind}/{userId}/{fileName} {
-   allow read: if kind in ['covers','videos','audios'];
-   allow write: if request.auth != null && request.auth.uid == userId && kind in ['covers','videos','audios'] && request.resource.size < 30 * 1024 * 1024 && ((kind == 'covers' && request.resource.contentType.matches('image/.*')) || (kind == 'videos' && request.resource.contentType.matches('video/.*')) || (kind == 'audios' && request.resource.contentType.matches('audio/.*')));
+  match /b/{bucket}/o {
+    function owns(uid) {
+      return request.auth != null && request.auth.uid == uid
+        && firestore.get(/databases/(default)/documents/memberProfiles/$(uid)).data.status == 'active'
+        && firestore.get(/databases/(default)/documents/memberProfiles/$(uid)).data.termsVersion == '2026-11-08-v2-16plus';
+    }
+    function publisher(uid) { return firestore.get(/databases/(default)/documents/memberProfiles/$(uid)).data.memberType in ['writer','influencer']; }
+    function validUpload(pattern) {
+      return request.resource.size > 0
+        && request.resource.size <= 30 * 1024 * 1024
+        && request.resource.contentType.matches(pattern);
+    }
+    // Public story media, in the exact folders used by app.js.
+    // MIME/size checks do not replace server-side inspection or moderation.
+    match /covers/{uid}/{file} {
+      allow read: if !firestore.exists(/databases/(default)/documents/mediaBlocks/$(file));
+      allow create: if owns(uid) && !firestore.exists(/databases/(default)/documents/mediaBlocks/$(file)) && validUpload('image/.*');
+      allow delete: if owns(uid);
+    }
+    match /audios/{uid}/{file} {
+      allow read: if !firestore.exists(/databases/(default)/documents/mediaBlocks/$(file));
+      allow create: if owns(uid) && publisher(uid) && !firestore.exists(/databases/(default)/documents/mediaBlocks/$(file)) && validUpload('audio/.*');
+      allow delete: if owns(uid);
+    }
+    match /videos/{uid}/{file} {
+      allow read: if !firestore.exists(/databases/(default)/documents/mediaBlocks/$(file));
+      allow create: if owns(uid) && publisher(uid) && !firestore.exists(/databases/(default)/documents/mediaBlocks/$(file)) && validUpload('video/.*');
+      allow delete: if owns(uid);
+    }
   }
- }
 }

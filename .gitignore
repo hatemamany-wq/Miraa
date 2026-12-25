@@ -1,0 +1,12 @@
+node_modules/
+native-web/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+ios/build/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+.env
