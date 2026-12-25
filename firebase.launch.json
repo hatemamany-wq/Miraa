@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.spark.rules","indexes":"firestore.indexes.json"},"hosting":{"public":"public","ignore":["**/.*","**/node_modules/**"]}}

@@ -2,7 +2,7 @@ import {cp,mkdir,rm} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 // Root source files are authoritative. All deployment copies are generated here.
 execFileSync(process.execPath,['scripts/build-mobile.mjs'],{stdio:'inherit'});
-const webFiles=['index.html','app.js','age-policy.js','community-ui.js','firebase-config.js','manifest.webmanifest','media-utils.js','reading-tracker.js','reward-metrics.mjs','story-share.js','competitions-ui.js','chess-ui.js','daily-games-ui.js','live-chess-ui.js','competition-calendar.mjs','support.html','privacy.html','delete-account.html'];
+const webFiles=['index.html','app.js','launch-config.js','feed-order.js','launch-community.js','launch-activity.js','media-gateway.js','age-policy.js','community-ui.js','firebase-config.js','manifest.webmanifest','media-utils.js','reading-tracker.js','reward-metrics.mjs','story-share.js','competitions-ui.js','chess-ui.js','daily-games-ui.js','live-chess-ui.js','competition-calendar.mjs','support.html','privacy.html','delete-account.html'];
 await mkdir('public',{recursive:true});
 for(const f of webFiles)await cp(f,`public/${f}`);
 for(const f of ['assets','vendor'])await cp(f,`public/${f}`,{recursive:true});

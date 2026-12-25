@@ -4,6 +4,7 @@ const output='native-web';
 await rm(output,{recursive:true,force:true});await mkdir(output,{recursive:true});
 await cp('assets',`${output}/assets`,{recursive:true});
 await cp('mobile-settings.js',`${output}/mobile-settings.js`);
+await cp('launch-config.js',`${output}/launch-config.js`);
 await cp('firebase-config.js',`${output}/firebase-config.js`);
 await cp('manifest.webmanifest',`${output}/manifest.webmanifest`);
 for(const page of ['support.html','privacy.html','delete-account.html'])await cp(page,`${output}/${page}`);

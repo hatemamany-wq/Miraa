@@ -1,0 +1,20 @@
+const {createRequire}=require('node:module'),fs=require('node:fs'),r=createRequire('/tmp/miraa-spark-check/package.json');
+const {initializeTestEnvironment,assertFails,assertSucceeds}=r('@firebase/rules-unit-testing');
+const {doc,setDoc,updateDoc,getDoc,serverTimestamp}=r('firebase/firestore');
+(async()=>{const env=await initializeTestEnvironment({projectId:'demo-miraa',firestore:{host:'127.0.0.1',port:8087,rules:fs.readFileSync('firestore.spark.rules','utf8')}});try{
+ const db=id=>env.authenticatedContext(id).firestore(),profile=()=>({memberType:'writer',status:'active',termsVersion:'2026-11-08-v2-16plus',age16Confirmed:true,createdAt:serverTimestamp()});
+ await assertSucceeds(setDoc(doc(db('a'),'memberProfiles/a'),profile()));await assertSucceeds(setDoc(doc(db('b'),'memberProfiles/b'),profile()));
+ await assertFails(setDoc(doc(db('bad'),'memberProfiles/victim'),profile()));await assertFails(setDoc(doc(db('ownerfake'),'memberProfiles/ownerfake'),{...profile(),role:'owner'}));await assertFails(updateDoc(doc(db('a'),'memberProfiles/a'),{memberType:'influencer'}));
+ const thread={members:['a','b'],senderId:'a',recipientId:'b',status:'pending',body:'hello',names:{a:'A'},createdAt:serverTimestamp()};
+ await assertSucceeds(setDoc(doc(db('a'),'conversations/thread'),thread));
+ const message=()=>({senderId:'a',body:'hello',createdAt:serverTimestamp()});
+ await assertFails(setDoc(doc(db('a'),'conversations/thread/messages/first'),message()));
+ await assertFails(updateDoc(doc(db('a'),'conversations/thread'),{status:'accepted'}));await assertSucceeds(updateDoc(doc(db('b'),'conversations/thread'),{status:'accepted'}));
+ await assertSucceeds(setDoc(doc(db('a'),'conversations/thread/messages/first'),message()));await assertFails(getDoc(doc(db('bad'),'conversations/thread/messages/first')));
+ await assertSucceeds(setDoc(doc(db('b'),'users/b/blocks/a'),{createdAt:serverTimestamp()}));await assertFails(setDoc(doc(db('a'),'conversations/thread/messages/blocked'),message()));
+ await env.withSecurityRulesDisabled(async c=>setDoc(doc(c.firestore(),'videos/v'),{moderationStatus:'published',ageRating:'general',authorId:'b'}));
+ await assertSucceeds(setDoc(doc(db('a'),'videos/v/likes/a'),{memberId:'a',createdAt:serverTimestamp()}));await assertFails(setDoc(doc(db('a'),'videos/v/likes/a'),{memberId:'a',createdAt:serverTimestamp()}));await assertFails(setDoc(doc(db('a'),'videos/v/likes/b'),{memberId:'b',createdAt:serverTimestamp()}));
+ await assertFails(setDoc(doc(db('a'),'rewards/x'),{amountCents:100000}));await assertFails(setDoc(doc(db('a'),'videos/new'),{moderationStatus:'published',ageRating:'general',title:'fake',authorId:'a',createdAt:serverTimestamp()}));
+ await assertSucceeds(setDoc(doc(db('a'),'launchActivity/a'),{seconds:30,updatedAt:serverTimestamp()}));await assertFails(setDoc(doc(db('a'),'launchActivity/a'),{seconds:60,updatedAt:serverTimestamp()}));await assertFails(setDoc(doc(db('a'),'launchActivity/b'),{seconds:30,updatedAt:serverTimestamp()}));
+ console.log('PASS: Spark rules compile; self enrollment, immutable roles, accepted-only participant messages, block enforcement, unique likes, protected rewards and publication');
+ }finally{await env.cleanup();}})().catch(e=>{console.error(e);process.exitCode=1;});

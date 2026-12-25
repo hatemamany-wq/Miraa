@@ -1,0 +1,17 @@
+name = "miraa-media"
+main = "index.mjs"
+compatibility_date = "2026-12-01"
+[vars]
+FIREBASE_PROJECT_ID = "miraa-app-bbb4d"
+FIREBASE_WEB_API_KEY = "AIzaSyDVBwrTv7an8FuA8TI7Sv4kGD-6eGdv5xM"
+BUNNY_LIBRARY_ID = "853352"
+ALLOWED_ORIGINS = "https://hatemamany-wq.github.io,https://localhost,capacitor://localhost,http://localhost"
+UPLOADER_UIDS = "t25rPJ30hJcsvnfh6Vc0F2tfzec2"
+# Add BUNNY_STORAGE_ZONE, BUNNY_STORAGE_HOST and BUNNY_CDN_HOST after creating a Storage Zone.
+# Set BUNNY_STREAM_KEY and BUNNY_STORAGE_KEY as encrypted Cloudflare Secrets.
+[[durable_objects.bindings]]
+name = "UPLOAD_BUDGET"
+class_name = "UploadBudget"
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["UploadBudget"]

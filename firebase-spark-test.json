@@ -1,0 +1,1 @@
+{"firestore":{"rules":"firestore.spark.rules"},"emulators":{"firestore":{"port":8087},"ui":{"enabled":false},"singleProjectMode":true}}
