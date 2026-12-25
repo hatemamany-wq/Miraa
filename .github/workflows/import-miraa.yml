@@ -1,0 +1,116 @@
+name: Import Miraa update
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Unpack the reviewed application
+        run: |
+          python3 - <<'PY'
+          import hashlib, pathlib, stat, zipfile
+
+          root = pathlib.Path.cwd()
+          archive = root / 'miraa-android-ios-policy-update.zip'
+          expected = '694b282baca5ca23911b1f28dd2e6ca8bb5a6c26d6c2fdad7d0efd588e74def3'
+
+          if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
+              raise SystemExit('The ZIP differs from the reviewed release.')
+
+          config = root / 'firebase-config.js'
+          existing = config.read_bytes() if config.exists() else None
+
+          if existing and (b'MIRAA_FIREBASE_CONFIG' not in existing or b'miraa-app-bbb4d' not in existing):
+              existing = None
+
+          with zipfile.ZipFile(archive) as z:
+              if z.testzip():
+                  raise SystemExit('ZIP validation failed')
+
+              required = {
+                  'index.html',
+                  'app.js',
+                  'admin-app/index.html',
+                  'android/app/build.gradle',
+                  'ios/App/App/Info.plist'
+              }
+
+              if not required.issubset(z.namelist()):
+                  raise SystemExit('Unexpected ZIP layout')
+
+              for item in z.infolist():
+                  p = pathlib.PurePosixPath(item.filename)
+
+                  if p.is_absolute() or '..' in p.parts or stat.S_ISLNK(item.external_attr >> 16):
+                      raise SystemExit('Unsafe archive entry')
+
+                  if p.parts and p.parts[0] == '.github':
+                      if item.filename == '.github/workflows/mobile-build.yml':
+                          destination = root / 'workflow-templates/mobile-build.yml'
+                          destination.parent.mkdir(parents=True, exist_ok=True)
+                          destination.write_bytes(z.read(item))
+                      continue
+
+                  if '.git' in p.parts or 'node_modules' in p.parts:
+                      raise SystemExit('Unexpected repository metadata')
+
+                  destination = root.joinpath(*p.parts)
+
+                  if item.is_dir():
+                      destination.mkdir(parents=True, exist_ok=True)
+                  else:
+                      destination.parent.mkdir(parents=True, exist_ok=True)
+                      destination.write_bytes(z.read(item))
+
+          if existing:
+              folders = [
+                  '',
+                  'public',
+                  'admin-app',
+                  'native-web',
+                  'android/app/src/main/assets/public',
+                  'ios/App/App/public'
+              ]
+              for folder in folders:
+                  destination = root / folder / 'firebase-config.js'
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(existing)
+
+          print('Miraa application and administration imported.')
+          PY
+
+      - name: Save the imported files
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'Files are already imported.'
+          else
+            git commit -m 'Import reviewed Miraa application and administration'
+            git push origin HEAD:main
+          fi
+
+      - name: Request a Pages rebuild
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api --method POST "repos/$GITHUB_REPOSITORY/pages/builds" >/dev/null; then
+            echo 'Pages rebuild requested.'
+          else
+            echo 'Import succeeded. Check Pages publishing settings.'
+          fi
