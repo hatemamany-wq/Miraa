@@ -1,0 +1,143 @@
+name: Publish Miraa launch release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Select workflow publishing for Pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/pages" -f build_type=workflow
+
+      - name: Unpack the reviewed application
+        run: |
+          python3 - <<'PY'
+          import hashlib, os, pathlib, shutil, stat, zipfile
+
+          root = pathlib.Path.cwd()
+          archive = root / 'miraa-launch-release.zip'
+          expected = 'ba3e1211fa7a852eb13fa95609db3a0c8a111f2a4befc82cec5ec9610da7427d'
+
+          if hashlib.sha256(archive.read_bytes()).hexdigest() != expected:
+              raise SystemExit('The ZIP differs from the reviewed release.')
+
+          config = root / 'firebase-config.js'
+          existing = config.read_bytes() if config.exists() else None
+
+          if existing and (b'MIRAA_FIREBASE_CONFIG' not in existing or b'miraa-app-bbb4d' not in existing):
+              existing = None
+
+          with zipfile.ZipFile(archive) as z:
+              if z.testzip():
+                  raise SystemExit('ZIP validation failed')
+
+              required = {
+                  'index.html',
+                  'app.js',
+                  'admin-app/index.html',
+                  'android/app/build.gradle',
+                  'ios/App/App/Info.plist'
+              }
+
+              if not required.issubset(z.namelist()):
+                  raise SystemExit('Unexpected ZIP layout')
+
+              for item in z.infolist():
+                  p = pathlib.PurePosixPath(item.filename)
+
+                  if p.is_absolute() or '..' in p.parts or stat.S_ISLNK(item.external_attr >> 16):
+                      raise SystemExit('Unsafe archive entry')
+
+                  if p.parts and p.parts[0] == '.github':
+                      if item.filename == '.github/workflows/mobile-build.yml':
+                          destination = root / 'workflow-templates/mobile-build.yml'
+                          destination.parent.mkdir(parents=True, exist_ok=True)
+                          destination.write_bytes(z.read(item))
+                      continue
+
+                  if '.git' in p.parts or 'node_modules' in p.parts:
+                      raise SystemExit('Unexpected repository metadata')
+
+                  destination = root.joinpath(*p.parts)
+
+                  if item.is_dir():
+                      destination.mkdir(parents=True, exist_ok=True)
+                  else:
+                      destination.parent.mkdir(parents=True, exist_ok=True)
+                      destination.write_bytes(z.read(item))
+
+          if existing:
+              folders = [
+                  '',
+                  'public',
+                  'admin-app',
+                  'native-web',
+                  'android/app/src/main/assets/public',
+                  'ios/App/App/public'
+              ]
+              for folder in folders:
+                  destination = root / folder / 'firebase-config.js'
+                  destination.parent.mkdir(parents=True, exist_ok=True)
+                  destination.write_bytes(existing)
+
+          # Build an exact, fresh website payload outside the Git checkout.
+          site = pathlib.Path(os.environ['RUNNER_TEMP']) / 'miraa-site'
+          if site.exists():
+              shutil.rmtree(site)
+          site.mkdir(parents=True)
+          with zipfile.ZipFile(archive) as z:
+              for name in z.namelist():
+                  if name.startswith('public/') and not name.endswith('/'):
+                      destination = site / name[len('public/'):]
+                      destination.parent.mkdir(parents=True, exist_ok=True)
+                      destination.write_bytes(z.read(name))
+          if existing:
+              (site / 'firebase-config.js').write_bytes(existing)
+
+          # Remove only superseded release archives from the current tree.
+          # Keep the current ZIP for a reproducible re-run; never rewrite Git history.
+          for name in ['miraa-android-ios-policy-update.zip', 'miraa-six-sections-update.zip', 'miraa-more-bunny-update.zip']:
+              old = root / name
+              if old.is_file():
+                  old.unlink()
+          print('Miraa release imported; old release ZIPs removed from the current tree.')
+          PY
+
+      - name: Save the imported files
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -A
+          if git diff --cached --quiet; then
+            echo 'Files are already imported.'
+          else
+            git commit -m 'Publish Miraa launch interface and community backend'
+            git push origin HEAD:main
+          fi
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: ${{ runner.temp }}/miraa-site
+      - name: Publish the web interface only
+        id: deployment
+        uses: actions/deploy-pages@v4
