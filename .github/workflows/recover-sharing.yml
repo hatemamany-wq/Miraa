@@ -1,0 +1,119 @@
+name: Recover Miraa branded sharing
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/recover-sharing.yml
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: miraa-sharing-fix
+  cancel-in-progress: false
+
+jobs:
+  sharing:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Recover and install verified sharing fix
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re,base64,zlib,hashlib,subprocess
+
+          source=Path('.github/workflows/fix-branded-sharing.yml')
+          match=re.search(r'payload="""(.*?)"""',source.read_text(),re.S)
+          if not match:
+              raise SystemExit('Sharing payload was not found.')
+
+          payload=''.join(match.group(1).split())
+          fixes=[
+              (
+                  'fW+w6zjDwvc4',
+                  'fW+w6zqUMNG6YdDXdKu6h5+VCAtAW2t7Lfq5oDef02QzkRuvO7d9u+P23UGcVrWdyjDwvc4'
+              ),
+              (
+                  'hijx42Hz42Hz42Hz42Hz42Hz42Hz//',
+                  'hijx42Hz42Hz42Hz42Hz42Hz//'
+              ),
+              (
+                  'fuXS9WuXH7xy5ebolns',
+                  'fuXS9WuXH7xy5/rhYebolns'
+              ),
+              (
+                  'RlGUCkqV5eyHRA3cKX',
+                  'RlGUCkqV5eyHQRA3cKX'
+              )
+          ]
+
+          for old,new in fixes:
+              if old in payload:
+                  if payload.count(old)!=1:
+                      raise SystemExit('Unexpected duplicate in payload.')
+                  payload=payload.replace(old,new,1)
+
+          patch=zlib.decompress(base64.b64decode(payload))
+          expected='ecb39fb91c273a6d7b64b821f331600489f9dc9e7cc1ccff96d4170ea8ed5179'
+          if hashlib.sha256(patch).hexdigest()!=expected:
+              raise SystemExit('Payload verification failed; no source was changed.')
+
+          check=subprocess.run(
+              ['git','apply','--check','-'],
+              input=patch,capture_output=True
+          )
+          if check.returncode==0:
+              subprocess.run(['git','apply','-'],input=patch,check=True)
+              print('Verified sharing fix installed.')
+          else:
+              reverse=subprocess.run(
+                  ['git','apply','--reverse','--check','-'],
+                  input=patch,capture_output=True
+              )
+              if reverse.returncode:
+                  raise SystemExit(check.stderr.decode())
+              print('Sharing fix is already installed.')
+          PYTHON
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: npm test
+
+      - name: Save sharing changes
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.js story-share.js video-share.js video-feed.js index.html scripts/build-all.mjs scripts/mobile-entry.js worker/index.mjs worker/video-share.mjs tests/story-share.test.cjs tests/video-share.test.cjs tests/novel-publishing.test.cjs public
+          if ! git diff --cached --quiet; then
+            git commit -m 'Restore Miraa story cards and branded MP4 sharing'
+            git push origin HEAD:main
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - uses: actions/deploy-pages@v4
+        id: deploy
