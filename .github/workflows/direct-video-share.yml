@@ -1,0 +1,203 @@
+name: Fix Miraa video file download
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/direct-video-share.yml
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: miraa-sharing-fix
+  cancel-in-progress: false
+
+jobs:
+  sharing:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fix processed video download
+        shell: bash
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re
+
+          p=Path('video-share.js')
+          s=p.read_text()
+
+          helper=r"""
+          export async function fetchShareResponse(video,user,signal,fetcher=fetch){
+           const publicWeb=typeof location!=='undefined'&&location.protocol==='https:'&&location.hostname==='hatemamany-wq.github.io';
+           if(publicWeb){
+            let guid=null;
+            try{
+             const u=new URL(video.url);
+             const m=u.pathname.match(/^\/(?:play|embed)\/853352\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i);
+             if(u.protocol==='https:'&&u.hostname==='player.mediadelivery.net'&&m)guid=m[1];
+            }catch{}
+            if(guid){
+             for(const quality of ['480p','360p','720p','1080p','240p']){
+              try{
+               const response=await fetcher(
+                `https://vz-b7cc63a5-ed8.b-cdn.net/${guid}/play_${quality}.mp4`,
+                {
+                 signal,
+                 mode:'cors',
+                 credentials:'omit',
+                 redirect:'error',
+                 referrerPolicy:'origin'
+                }
+               );
+               if(response.ok&&response.headers.get('Content-Type')?.startsWith('video/mp4'))return response;
+               await response.body?.cancel();
+               if(response.status!==404)break;
+              }catch(error){
+               if(error.name==='AbortError')throw error;
+               break;
+              }
+             }
+            }
+           }
+           const endpoint=window.MIRAA_LAUNCH_CONFIG?.mediaGateway;
+           if(!endpoint)throw Error('استضافة مشاركة الفيديو غير مربوطة');
+           const token=await user.getIdToken();
+           return fetcher(new URL('/share/video',endpoint),{
+            method:'POST',
+            headers:{
+             Authorization:`Bearer ${token}`,
+             'Content-Type':'application/json'
+            },
+            body:JSON.stringify({id:video.id}),
+            signal
+           });
+          }
+          """
+
+          if 'export async function fetchShareResponse' not in s:
+              start=s.index('export async function prepareVideoFile')
+              end=s.index(' if(!r.ok)',start)
+              replacement=(
+                  helper+
+                  '\nexport async function prepareVideoFile(video,user,signal,onProgress=()=>{}){\n'
+                  ' const r=await fetchShareResponse(video,user,signal);\n'
+              )
+              s=s[:start]+replacement+s[end:]
+              p.write_text(s)
+
+          p=Path('app.js')
+          s=p.read_text()
+          s=re.sub(
+              r"from '\./video-share\.js(?:\?[^']*)?'",
+              "from './video-share.js?v=direct1'",
+              s
+          )
+          p.write_text(s)
+
+          p=Path('index.html')
+          s=p.read_text()
+          s=re.sub(
+              r'src="app\.js(?:\?[^"]*)?"',
+              'src="app.js?v=direct1"',
+              s
+          )
+          p.write_text(s)
+          PYTHON
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Verify direct video download
+        shell: bash
+        run: |
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import {fetchShareResponse} from './video-share.js';
+
+          globalThis.window={
+            MIRAA_LAUNCH_CONFIG:{
+              mediaGateway:'https://gateway.example'
+            }
+          };
+          globalThis.location={
+            protocol:'https:',
+            hostname:'hatemamany-wq.github.io'
+          };
+
+          const calls=[];
+          let tokens=0;
+          const user={
+            getIdToken:async()=>{
+              tokens++;
+              return 'test-token';
+            }
+          };
+          const video={
+            id:'test',
+            url:'https://player.mediadelivery.net/play/853352/a758e8f7-a26e-4951-ad6b-cf2f54a527cf'
+          };
+          const fake=async(url,options)=>{
+            calls.push({url:String(url),options});
+            return new Response(new Uint8Array([1,2,3]),{
+              headers:{'Content-Type':'video/mp4'}
+            });
+          };
+
+          const result=await fetchShareResponse(video,user,undefined,fake);
+          assert.equal((await result.arrayBuffer()).byteLength,3);
+          assert.equal(tokens,0);
+          assert.equal(
+            calls[0].url,
+            'https://vz-b7cc63a5-ed8.b-cdn.net/a758e8f7-a26e-4951-ad6b-cf2f54a527cf/play_480p.mp4'
+          );
+          assert.equal(calls[0].options.credentials,'omit');
+          assert.equal(calls[0].options.headers,undefined);
+
+          calls.length=0;
+          await fetchShareResponse(
+            {...video,url:'https://untrusted.invalid/video.mp4'},
+            user,undefined,fake
+          );
+          assert.equal(calls[0].url,'https://gateway.example/share/video');
+          assert.equal(tokens,1);
+          console.log('Video download checks passed.');
+          JS
+
+      - run: npm run build
+
+      - run: npm test
+
+      - name: Save verified fix
+        shell: bash
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add video-share.js app.js index.html public
+          if ! git diff --cached --quiet; then
+            git commit -m 'Fix direct download of branded Miraa videos'
+            git push origin HEAD:main
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+
+      - uses: actions/deploy-pages@v4
+        id: deploy
