@@ -1,4 +1,5 @@
 import {CommunityEngine} from './community-engine.mjs';
+import {shareVideo} from './video-share.mjs';
 export {CommunityEngine};
 // Secrets belong in Cloudflare bindings, never in the public app.
 const MAX=30*1024*1024;
@@ -15,6 +16,12 @@ export class UploadBudget {
   const {uid}=await request.json();if(typeof uid!=='string'||uid.length>128)return response({},400);
   const day=new Date().toISOString().slice(0,10);
   return this.ctx.storage.transaction(async tx=>{
+   if(new URL(request.url).pathname==='/share'){
+    const hour=new Date().toISOString().slice(0,13),state=await tx.get('share-budget')||{hour,total:0,users:{}};
+    if(state.hour!==hour){state.hour=hour;state.total=0;state.users={};}
+    if(state.total>=200||(state.users[uid]||0)>=20)return response({error:'share-limit'},429);
+    state.total++;state.users[uid]=(state.users[uid]||0)+1;await tx.put('share-budget',state);return response({ok:true});
+   }
    const state=await tx.get('budget')||{day,total:0,users:{}};
    if(state.day!==day){state.day=day;state.total=0;state.users={};}
    // Hard daily cap for the initial release, failed upstream uploads also count.
@@ -38,7 +45,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
  if(request.method!=='POST')return reply({error:'method'},405);
  const kind=new URL(request.url).pathname.match(/^\/upload\/(videos|audios|images)$/)?.[1];
  const type=(request.headers.get('Content-Type')||'').split(';')[0].toLowerCase();
- if(path!=='/community'&&!acceptedType(kind,type))return reply({error:'نوع الملف غير مدعوم'},415);
+ if(path!=='/community'&&path!=='/share/video'&&!acceptedType(kind,type))return reply({error:'نوع الملف غير مدعوم'},415);
  const token=request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
  if(!token)return reply({error:'سجّل الدخول أولًا'},401);
  if(!env.FIREBASE_WEB_API_KEY||!env.FIREBASE_PROJECT_ID||!env.UPLOAD_BUDGET)return reply({error:'إعداد الاستضافة غير مكتمل'},503);
@@ -51,6 +58,11 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
   const profileResponse=await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/memberProfiles/${encodeURIComponent(uid)}`,{headers:{Authorization:`Bearer ${token}`}});
   const fields=(await profileResponse.json()).fields||{};
   if(!profileResponse.ok||fields.status?.stringValue!=='active'||fields.termsVersion?.stringValue!=='2026-11-08-v2-16plus'||!['reader','writer','influencer'].includes(fields.memberType?.stringValue))return reply({error:'الرفع متاح للكاتب أو المؤثر ذي العضوية النشطة'},403);
+  if(path==='/share/video'){
+   const quota=await env.UPLOAD_BUDGET.get(env.UPLOAD_BUDGET.idFromName('video-shares')).fetch('https://budget/share',{method:'POST',body:JSON.stringify({uid})});
+   if(!quota.ok)return reply({error:'طلبات مشاركة كثيرة؛ حاول لاحقًا'},429);
+   return await shareVideo(request,env,token,cors);
+  }
   if(path==='/community'){
    if(!env.COMMUNITY)return reply({error:'خادم المجتمع لم يُنشر بعد'},503);
    let data;try{data=JSON.parse(new TextDecoder().decode(await boundedBody(request.body,4096)));}catch{return reply({error:'طلب غير صالح'},400);}

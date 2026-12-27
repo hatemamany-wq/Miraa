@@ -5,7 +5,7 @@ export function mountVideoFeed(root){
  const cards=[...feed.querySelectorAll('.video-card')];if(!cards.length)return ()=>{};
  const clips=cards.map(card=>{const m=card.querySelector('iframe.bunny-player,video');const clip={card,src:m?.dataset.feedSrc||m?.getAttribute('src')||'',bunny:m?.tagName==='IFRAME',id:m?.dataset.videoId||''};m?.remove();return clip;});
  let current=-1,dead=false,raf=0,wantSound=false,blocked=false,serial=0,queuedAdvance=null;
- const active=()=>!dead&&!document.hidden&&window.MIRAA_NATIVE_ACTIVE!==false&&!window.MIRAA_AD_OPEN;
+ const active=()=>!dead&&!document.hidden&&window.MIRAA_NATIVE_ACTIVE!==false&&!window.MIRAA_AD_OPEN&&!window.MIRAA_SHARE_OPEN;
  const button=document.createElement('button');button.type='button';button.className='feed-sound';feed.before(button);
  const label=()=>{button.textContent=blocked?'🔇 اضغط لتشغيل الصوت':wantSound?'🔊 كتم الصوت':'🔇 تشغيل الصوت';button.setAttribute('aria-label',button.textContent);};label();
  const slots=Array.from({length:Math.min(2,cards.length)},()=>{const el=document.createElement('div');el.className='feed-player-slot';feed.append(el);return {el,index:-1,version:0,ready:false,iframe:null,video:null,src:'',fallback:false};});
@@ -69,8 +69,8 @@ export function mountVideoFeed(root){
   }
   play(slots.find(s=>s.index===current));
  };
- window.addEventListener('message',message);feed.addEventListener('scroll',scroll,{passive:true});window.addEventListener('resize',scroll);document.addEventListener('visibilitychange',visibility);window.addEventListener('miraa:native-active',visibility);window.addEventListener('miraa:ad-visibility',visibility);
+ window.addEventListener('message',message);feed.addEventListener('scroll',scroll,{passive:true});window.addEventListener('resize',scroll);document.addEventListener('visibilitychange',visibility);window.addEventListener('miraa:native-active',visibility);window.addEventListener('miraa:ad-visibility',visibility);window.addEventListener('miraa:share-visibility',visibility);
  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(scroll,{root:feed,threshold:[0,.5,.75,1]}):null;cards.forEach(card=>observer?.observe(card));
  choose();
- return ()=>{if(dead)return;slots.forEach(pause);dead=true;cancelAnimationFrame(raf);observer?.disconnect();window.removeEventListener('message',message);window.removeEventListener('resize',scroll);feed.removeEventListener('scroll',scroll);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('miraa:native-active',visibility);window.removeEventListener('miraa:ad-visibility',visibility);button.remove();slots.forEach(s=>{if(s.video){s.video.removeAttribute('src');s.video.load();}s.iframe?.removeAttribute('src');s.el.remove();});};
+ return ()=>{if(dead)return;slots.forEach(pause);dead=true;cancelAnimationFrame(raf);observer?.disconnect();window.removeEventListener('message',message);window.removeEventListener('resize',scroll);feed.removeEventListener('scroll',scroll);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('miraa:native-active',visibility);window.removeEventListener('miraa:ad-visibility',visibility);window.removeEventListener('miraa:share-visibility',visibility);button.remove();slots.forEach(s=>{if(s.video){s.video.removeAttribute('src');s.video.load();}s.iframe?.removeAttribute('src');s.el.remove();});};
 }

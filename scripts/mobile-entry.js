@@ -26,7 +26,8 @@ if(Capacitor.isNativePlatform()){
  Filesystem.rmdir({path:'share',directory:Directory.Cache,recursive:true}).catch(()=>{});
  window.MIRAA_SHARE_FILE=async(file,options)=>{
   const data=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=reject;reader.readAsDataURL(file);});
-  const path=`share/miraa-${crypto.randomUUID()}.png`;
+  const extension=file.type==='video/mp4'?'mp4':'png';
+  const path=`share/miraa-${crypto.randomUUID()}.${extension}`;
   const saved=await Filesystem.writeFile({path,data,directory:Directory.Cache,recursive:true});
   await Share.share({...options,files:[saved.uri]}); // Keep until next app launch so the receiving app can read it.
  };
