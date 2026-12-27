@@ -1,0 +1,87 @@
+name: Clear white and black chess pieces
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/chess-colors.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Install vector chess pieces
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import base64, zlib, re
+          payload = """
+          eNptVNtu4jAQfecrpmmlFAlDxs6NtulK+9SXqvteVWpwHOLWJKwT6IXy7zsJlAKLAGOPx3OO58x4NIIHq6e6TA0slWwqC3OtpKqv
+          QGeqbLSkjamqZqqxHwNQ73OjpW7A6GnRjLLUvkKujamhKkEtlf2AuUmbvLKzYU9WZd3ApMq0qpNVD+ZX7o3UVhoF8j1xBHdAfiQO
+          Bg7YxImc0e3NPG0KyBLnnkfARYGeYRzGEADiHfdNwBA/yc8d9MBStJ07jsmjiJZRESxZ9DMRSwwMCykABwzuODecYcDo83kI5wOP
+          CgzveQgiLJCotddKnLIq1Raw3AfkHPxAegw9IFIhoM84kaUltnCEEMGYIe+WEQQSfRCAMbGAduof4M8IH9sD4p6PgfPiFP5kH19w
+          iCQLIGRIYbEbYyAy4FO+KBtEhpC8AmOaEC9JAwEELSsPPBaxmOjROYbxEZdxS5KYeidI/N0jMSPK3OvgOhqUBUHhx3RjTrkWXdg9
+          wTHcCh52gouj7V094MltP/7/9L5+otXvBOPXA9nGEBXhMux+LKQyoYFtRjIeFQWnopCsTRgjzQJGIqEhOQnIhCySZG+15sh8KsxO
+          ff8oRAAiLtA/5tVbX/eolyrbQL4oZaOpfWSh6vpP23yXXQv2qWV0fnnWLb6+zh4mL9SgwyKtH97Ky01bDbrNYfMxV31yeXTf3IE7
+          cZ+GupRmkal6E2ooK1PZft+qZmFLcN3rHmy6s+vjZM8pSZI2SEe32/zlnud5nuaee+WeY8wDge6gbmz1qnYOGHEpstYhE0pkfht/
+          i/V8Uy+nIE1a14nTXZF1aIzMDmRpk27XG3TnYrVHZu3AUqu33xXpT0ULoU9fB1KrU1bojB6oxGnsQlF6K7mo04lRiZOnplbfCb9Y
+          tf8UZ8uYDJvZzsTedNYUicN3BqNL9VJpim2rRZkd2GU6/zbfXqw2Ijz+iPC0PnoiCnoVBER3OD4sDGrWgNo8ps3gDjev0YhScvt8
+          3Vv3/gGGEJoq
+          """
+          Path('chess-pieces.js').write_bytes(zlib.decompress(base64.b64decode(payload)))
+          for name in ['chess-ui.js','live-chess-ui.js']:
+              p = Path(name)
+              s = p.read_text()
+              if "import {chessPiece}" not in s:
+                  s = "import {chessPiece} from './chess-pieces.js';\n" + s
+              s = re.sub(r'^const symbols=.*?;\n','',s,flags=re.M)
+              s = s.replace("${p?symbols[p.color+p.type]:''}","${p?chessPiece(p):''}")
+              s = s.replace('class="${p?.color','class="chess-piece ${p?.color')
+              assert 'chessPiece(p)' in s
+              p.write_text(s)
+          p = Path('scripts/build-all.mjs')
+          s = p.read_text()
+          if "'chess-pieces.js'" not in s:
+              assert "'chess-ui.js'," in s
+              s = s.replace("'chess-ui.js',","'chess-ui.js','chess-pieces.js',")
+          p.write_text(s)
+          css = """
+          /* chess-svg-v1 */
+          .chess-square>span.chess-piece{display:grid;place-items:center;width:86%;height:86%;line-height:1;-webkit-text-stroke:0;text-shadow:none}
+          .chess-piece .chess-piece-svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 1px #0004)}
+          """
+          p = Path('index.html')
+          s = p.read_text()
+          if 'chess-svg-v1' not in s:
+              assert s.count('</style>') == 1
+              s = s.replace('</style>',css+'\n</style>')
+          p.write_text(s)
+          for name in ['chess-ui.js','live-chess-ui.js','chess-pieces.js','index.html']:
+              (Path('public')/name).write_bytes(Path(name).read_bytes())
+          PYTHON
+      - name: Save correction
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add chess-pieces.js chess-ui.js live-chess-ui.js index.html scripts/build-all.mjs public/chess-pieces.js public/chess-ui.js public/live-chess-ui.js public/index.html
+          if ! git diff --cached --quiet; then
+            git commit -m 'Use vector chess pieces with explicit white and black colors'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
