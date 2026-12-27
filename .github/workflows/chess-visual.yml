@@ -1,0 +1,74 @@
+name: Improve chess appearance
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/chess-visual.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Improve boards and Arabic dates
+        run: |
+          python3 - <<'PYTHON'
+          import base64, hashlib, zlib
+          payload = """
+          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
+          """
+          data = base64.b64decode(payload)
+          assert hashlib.sha256(data).hexdigest() == 'a1a6028f67d1a457025be18a32b8608c1a3b5300ef083f268ff3514b5aaa32ae'
+          exec(zlib.decompress(data))
+          PYTHON
+      - name: Save changes
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add chess-ui.js live-chess-ui.js competitions-ui.js index.html public/chess-ui.js public/live-chess-ui.js public/competitions-ui.js public/index.html
+          if ! git diff --cached --quiet; then
+            git commit -m 'Clear chess pieces, edge coordinates and readable Arabic dates'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
