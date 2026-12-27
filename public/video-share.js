@@ -1,9 +1,55 @@
 const MAX=64*1024*1024;
 export function videoLink(id,base=window.MIRAA_PUBLIC_URL||location.href){let u;try{u=new URL(base);if(!['https:','http:'].includes(u.protocol))throw Error();}catch{u=new URL('https://hatemamany-wq.github.io/Miraa/');}u.search='';u.hash='video='+encodeURIComponent(id);return u.href;}
 export function linkedVideo(hash=location.hash){try{return new URLSearchParams(hash.replace(/^#/, '')).get('video');}catch{return null;}}
+
+export async function fetchShareResponse(video,user,signal,fetcher=fetch){
+ const publicWeb=typeof location!=='undefined'&&location.protocol==='https:'&&location.hostname==='hatemamany-wq.github.io';
+ if(publicWeb){
+  let guid=null;
+  try{
+   const u=new URL(video.url);
+   const m=u.pathname.match(/^\/(?:play|embed)\/853352\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i);
+   if(u.protocol==='https:'&&u.hostname==='player.mediadelivery.net'&&m)guid=m[1];
+  }catch{}
+  if(guid){
+   for(const quality of ['480p','360p','720p','1080p','240p']){
+    try{
+     const response=await fetcher(
+      `https://vz-b7cc63a5-ed8.b-cdn.net/${guid}/play_${quality}.mp4`,
+      {
+       signal,
+       mode:'cors',
+       credentials:'omit',
+       redirect:'error',
+       referrerPolicy:'origin'
+      }
+     );
+     if(response.ok&&response.headers.get('Content-Type')?.startsWith('video/mp4'))return response;
+     await response.body?.cancel();
+     if(response.status!==404)break;
+    }catch(error){
+     if(error.name==='AbortError')throw error;
+     break;
+    }
+   }
+  }
+ }
+ const endpoint=window.MIRAA_LAUNCH_CONFIG?.mediaGateway;
+ if(!endpoint)throw Error('استضافة مشاركة الفيديو غير مربوطة');
+ const token=await user.getIdToken();
+ return fetcher(new URL('/share/video',endpoint),{
+  method:'POST',
+  headers:{
+   Authorization:`Bearer ${token}`,
+   'Content-Type':'application/json'
+  },
+  body:JSON.stringify({id:video.id}),
+  signal
+ });
+}
+
 export async function prepareVideoFile(video,user,signal,onProgress=()=>{}){
- const endpoint=window.MIRAA_LAUNCH_CONFIG?.mediaGateway;if(!endpoint)throw Error('استضافة مشاركة الفيديو غير مربوطة');
- const token=await user.getIdToken(),r=await fetch(new URL('/share/video',endpoint),{method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},body:JSON.stringify({id:video.id}),signal});
+ const r=await fetchShareResponse(video,user,signal);
  if(!r.ok){const error=await r.json().catch(()=>({}));throw Error(error.error||'تعذر تجهيز الفيديو');}
  if(!r.headers.get('Content-Type')?.startsWith('video/mp4'))throw Error('لم تصل نسخة فيديو صالحة');
  const chunks=[],reader=r.body.getReader();let size=0;
