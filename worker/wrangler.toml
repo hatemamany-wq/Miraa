@@ -29,3 +29,4 @@ tag = "v2"
 new_sqlite_classes = ["CommunityEngine"]
 [triggers]
 crons = ["*/15 * * * *"]
+# Start Cloudflare build
