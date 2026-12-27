@@ -144,4 +144,17 @@ body:has(.video-feed)>#tabs{
 .chess-clocks>[data-live-clock]{display:inline-flex;gap:8px;align-items:center;padding:8px 12px;border:1px solid #49697d;border-radius:10px;background:#081523;color:#fff;font-variant-numeric:tabular-nums;white-space:nowrap}
 .chess-clocks bdi{font-size:20px;font-weight:700}
 
+/* seasonal-themes-v1 */
+html[data-theme="ramadan"]{--season-bg:#0b201c;--season-card:#153c32;--season-accent:#ffe0a3;--season-line:#45664b;--season-pattern:radial-gradient(circle at 90% 8%,#d5b46725 0 2px,transparent 3px),linear-gradient(140deg,#0b201c,#12342b)}
+html[data-theme="christmas"]{--season-bg:#14251e;--season-card:#233e31;--season-accent:#ffdf9c;--season-line:#875049;--season-pattern:radial-gradient(circle at 15% 20%,#fff7 0 1px,transparent 2px),radial-gradient(circle at 80% 8%,#d8585c55 0 4px,transparent 5px),linear-gradient(145deg,#14251e,#341f29)}
+html[data-theme="eid"]{--season-bg:#281437;--season-card:#442451;--season-accent:#f7d57d;--season-line:#86597a;--season-pattern:radial-gradient(circle at 85% 12%,#ffd77833 0 3px,transparent 4px),linear-gradient(135deg,#281437,#3b1949)}
+html[data-theme="winter"]{--season-bg:#091a2b;--season-card:#173852;--season-accent:#b6e6ff;--season-line:#46738d;--season-pattern:radial-gradient(circle at 20% 12%,#e4f5ff66 0 2px,transparent 3px),linear-gradient(145deg,#091a2b,#18394f)}
+html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]){background:var(--season-bg);min-height:100%}
+html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) body{background-color:var(--season-bg);background-image:var(--season-pattern);background-size:100% 100%;background-attachment:fixed}
+html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) :is(.top,.tabs){background:var(--season-bg);border-color:var(--season-line)}
+html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) :is(.card,.more-tile,.hero){background:var(--season-card);border-color:var(--season-line)}
+html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) :is(.news,.stories-tab){background:var(--season-card);color:var(--season-accent);border-color:var(--season-line)}
+html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) :is(.btn:not(.alt),.tab.on){background:var(--season-accent);color:#152128}
+html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) a{color:var(--season-accent)}
+
 </style></head><body><header class="top"><img class="logo" src="assets/miraa-logo.jpg" alt="شعار مرآة"><div><div class="brand">مرآة</div><div class="muted">اقرأ واحكي وشارك إبداعك</div></div><div class="grow"></div><button id="back" class="back hidden">↩ رجوع</button></header><main id="app" class="shell"></main><footer class="shell muted" aria-label="الدعم والخصوصية"><a href="support.html">الدعم</a> · <a href="privacy.html">الخصوصية</a> · <a href="delete-account.html">حذف الحساب</a></footer><nav id="tabs" class="tabs"></nav><script src="launch-config.js"></script><script src="firebase-config.js"></script><script type="module" src="app.js"></script></body></html>
