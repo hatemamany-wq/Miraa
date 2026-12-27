@@ -23,10 +23,15 @@ jobs:
         with:
           ref: main
 
-      - name: Select workflow publishing for Pages
+      - name: Check Pages publishing source
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh api --method PUT "repos/$GITHUB_REPOSITORY/pages" -f build_type=workflow
+        run: |
+          mode=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq '.build_type')
+          if [ "$mode" != "workflow" ]; then
+            echo '::error::Open repository Settings > Pages and select GitHub Actions as Source, then run this workflow again.'
+            exit 1
+          fi
 
       - name: Unpack the reviewed application
         run: |
