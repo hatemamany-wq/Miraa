@@ -157,4 +157,9 @@ html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data
 html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) :is(.btn:not(.alt),.tab.on){background:var(--season-accent);color:#152128}
 html:is([data-theme="ramadan"],[data-theme="christmas"],[data-theme="eid"],[data-theme="winter"]) a{color:var(--season-accent)}
 
+
+/* chess-svg-v1 */
+.chess-square>span.chess-piece{display:grid;place-items:center;width:86%;height:86%;line-height:1;-webkit-text-stroke:0;text-shadow:none}
+.chess-piece .chess-piece-svg{display:block;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 1px 1px #0004)}
+
 </style></head><body><header class="top"><img class="logo" src="assets/miraa-logo.jpg" alt="شعار مرآة"><div><div class="brand">مرآة</div><div class="muted">اقرأ واحكي وشارك إبداعك</div></div><div class="grow"></div><button id="back" class="back hidden">↩ رجوع</button></header><main id="app" class="shell"></main><footer class="shell muted" aria-label="الدعم والخصوصية"><a href="support.html">الدعم</a> · <a href="privacy.html">الخصوصية</a> · <a href="delete-account.html">حذف الحساب</a></footer><nav id="tabs" class="tabs"></nav><script src="launch-config.js"></script><script src="firebase-config.js"></script><script type="module" src="app.js"></script></body></html>
