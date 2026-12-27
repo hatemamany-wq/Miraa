@@ -7,7 +7,7 @@ if(Capacitor.isNativePlatform()){
  document.documentElement.classList.add('native');
  App.addListener('backButton',()=>window.dispatchEvent(new Event('miraa:native-back')));
  App.addListener('appStateChange',({isActive})=>{
-  window.MIRAA_NATIVE_ACTIVE=isActive;
+  window.MIRAA_NATIVE_ACTIVE=isActive;window.dispatchEvent(new Event('miraa:native-active'));
   if(!isActive)document.querySelectorAll('video').forEach(v=>v.pause());
  });
  App.addListener('appUrlOpen',({url})=>{try{const u=new URL(url);if(u.protocol==='miraa:'&&u.hostname==='story'){location.hash='story='+encodeURIComponent(u.pathname.slice(1));}}catch{}});
