@@ -98,10 +98,10 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
   const host=env.BUNNY_STORAGE_HOST,cdn=env.BUNNY_CDN_HOST;
   if(!/^(?:[a-z]+\.)?storage\.bunnycdn\.com$/.test(host)||!/^[-a-z0-9]+\.b-cdn\.net$/.test(cdn))return reply({error:'إعداد نطاق التخزين غير صالح'},503);
   const ext=({'image/jpeg':'jpg','image/png':'png','image/webp':'webp','audio/mpeg':'mp3','audio/mp4':'m4a','audio/x-m4a':'m4a','audio/wav':'wav','audio/webm':'webm','audio/ogg':'ogg','audio/aac':'aac'})[type];
-  const path=`${kind}/${encodeURIComponent(uid)}/${crypto.randomUUID()}.${ext}`;
-  const result=await fetch(`https://${host}/${encodeURIComponent(env.BUNNY_STORAGE_ZONE)}/${path}`,{method:'PUT',headers:{AccessKey:env.BUNNY_STORAGE_KEY,'Content-Type':type},body:bytes});
+  https://github.com/hatemamany-wq/Miraa/edit/main/worker/index.mjs
+    const result=await fetch(`https://${host}/${encodeURIComponent(env.BUNNY_STORAGE_ZONE)}/${storagePath}`,{method:'PUT',headers:{AccessKey:env.BUNNY_STORAGE_KEY,'Content-Type':type},body:bytes});
   if(!result.ok)return reply({error:'تعذر حفظ الملف لدى الاستضافة'},502);
-  return reply({url:`https://${cdn}/${path}`});
+    return reply({url:`https://${cdn}/${storagePath}`});
  }catch(error){console.error('gateway-error',error.name,error.message);return reply({error:'تعذّر الاتصال بالاستضافة؛ لم يتم نشر المنشور'},502);}
 }};
 
