@@ -1,0 +1,121 @@
+name: Smooth automatic video feed
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/video-auto.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Install two-player feed
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import base64,zlib,re
+          payload="""
+          eNqVWc1uHLkRvuspWoeou6Ge9iiAEWA67YHWsBMFa3lhaTcIDMHo6eZoGPc0Z0mOpMloDkF2kYXPuQfIJYgvQYD8APsko7fII6Sq
+          SPbP/MjOwRabLBarilVfVXGePPEub4U3Y1JxpVmlPVUKrWLvdVUuPD1h3g1XfFQyLy/5zMuqwuNaeRW70/Afv56MxFx6k+yGeQpG
+          OVPxQS4qpb0vvj4//82712/OfnF2nvoTrWdq8OTJrMwWTMZTVvCsYCW/YXIRV0z7yQG7mwmpvfG8yjUXlTcV80p/wwsmXjJWBFII
+          HS4PPMN9DFMpTsXfzoHFBStZroUM/PgGd/Rw3Q8TPg4OcRhKpuey8oIwfbZcJY5LnslCpW/jOEaiLqvTsqy5IZ0fXhE72hOXrLrW
+          k31swVQqNYTTbBbgCAjM4pQWNsXmY5lNWTyaV9WiZ4wU0dmgRMM0XeLeSMl8MB3GRaYzxTTJfiHz+3uYu2b6VGvJR3PNAh8I/fD+
+          3vcjYoybdHZ9DielaeqfvXxz+uqFH/GizY1OPStw1yqBecmm4oYFYWJ1RTmSVQjKlgykmksJXpP2TqKCZUU6zkrFIpmN0350m1X6
+          Ai7RzY5Kkb9n7ksxybMy7ddWy+Dab1iKtjxEXkdHh4XI51NgH094UbDq6OiWV4W4jV+dvTk9fXd+enn2zYt3p8/xz2Fq+NbswAJa
+          VGnNIpcs0+xFyfAr8M0yWNcMYr2YsdTNusm8zJQic/lo5J5CbfyEnGXExkKywFCG9bFlNmIlKbF0nCFWnosKgyu1Jhj6//3zn/7o
+          rf+6/vf6x/V/vIfv1h/X/1z/+PDh4TuYhc9/Pfyw/ugPahPSjg/ewx/WHx++75BYVjv3Oz1UxysyMHyP5ES/2JQxTFYJLQaNUoQJ
+          6amU2SIeSzENlsb/B68yPYmnvAp+GnXiYhWRBcxusMe+Wyj4DVwBK7csbUKghwdbe2ezGauKgJW1Jy5ZGYE/sLsBeN8NIpioBv0I
+          TigWA+NkJqwG1bwsTTiZIQYQBAXQlKMsf2+IV8arrcZwVhqoaMr0RBTRTVbOWVQSRDKJqiEUqNjwv7+HIR1rAcGG7FRdp2gDtO7A
+          t9D3W+XXwvr9uB+fnPj2mBUCDB0F3gyXzsa8AuwCNjHNpvQ/EtWS4Jr7SN0gcYLFubnTX1PYDOOZUPoVUyq7ZsGvLl6fxwqcorrm
+          40UAjMKojdnoB84as2yuWKqM2spABISnHdnoDN0nUYP3oA3BhD59+x1+YArH7lCB+UzsB4BVIDpeKRjAQkvXpNm8wGyU1oFBYriL
+          hAM8YEn4+9ZyujKgGi6tOJbD0J9XUwgHCCD60xIXhENpgRcDt/AalYGHVRG3FOmh5WVls7eaApEZJbVFgGUQDuM80/kkCKz/IMih
+          wpYaVLajR6wA2+yhKIzTO9US/MLhK324EKajFaiDuix3kqxWpG3reoTimjRxN07S/LzfvQtKaxT2ta1BYwhmpRcli7WYmVQnxmMA
+          oEsxO/Znd36bZIIVhG5T/ZJmtgjFLMu5Bp8x56S1XYb+Cdxgv0M8Exy8Xr64gXW1a0s21wJ2VaJibuM2QBqn9qMLCpFg+0aounCR
+          FtYhp7PRGR24fXAfgCppuZNzj09twZupyyLABK4mUBCpkMLns0MHa7Y0sEvHJ+FP2oiNYhFBs3lZR5KdcZHkAgWM9tysXPIp86M+
+          IjkEjFMrbxYhzTtHtDKtSG7IBXRsaDBe5VKU5aUIluA8A+NauHzV+FA0YlBtciEHPgetAAZ84761gSCR8OsKBCRrYMnoNT4M+plp
+          K4bBKhDLrdP/SR2Ux8eJhXZbXrSCzk1o8Z5VqT/lMst6/nFwfGxqm07lZixpo8QFGB7cQJYDKpjZCTo1rtpvU5ltlnv1cimyokVt
+          /NlE/soeUWcwPMSM9qZqs0z8XXJpcna7bvUbCrCUuE0p3nAt8ViVy8UMsLNHHUACt1aWcOuMVYk34zncCevxqmeHm6xe1tRGj3pV
+          sjEDZ5NfiZLni9THvJbrnpD8GrjdTljVA9dSys60+KKVIL5Tn0FSlBYObK1RW8cYzNzmPK3Yrff1my/NnYHNw2QOAJLJfPJVBuQK
+          0SSolfYjnxzF301GmQRoUJ89JDPJUMrHiUohZp86Ch30AiuqyDoteR/EKyiRzuMJWLExjPUX5+QO3biG7Eua72pjbL9EVD4kvFZd
+          CQ3Fw+8fPqz/DkXqD97D9+t/rP+y/lvrJlAIEgWFMumqjoRNL+14c8sLdgZEy9u7EbXX113nVSMZqADIpNx5TVZXZ1UJRVp3oZtN
+          iIwTGVxQi6u9VxMffituIXE6s7ed0QhPV1ZjbFYUlOe+tKVf4AMtOhQWGa1U0Zy6vcN4qatKtrJIqzzbKvFW1robIOOkbxdLHQtt
+          NJvGoXjRWBB8wYXXNqAZPCaG6CrwrwuonWzg0kwnG5jSayPZupxgXkCgu3uRQbVGqgKU20bX5IdOK9tql9wDwERAkkwtI463lz7b
+          zECQsHetg+GNrJsp2m14279KbI4z59hE12QVM21rP/dh80yL4bOTcOlKA/uSsykyeoHdb4+sSaM9UpJDbJjQCmbvxjZHpg9JGbhd
+          +1Kg2COMhqM77UinllHbtiUIGHY7HrA14Aq9S5m3IOw1ut3B0GZdyx4kwWcN9M9Ey8USBym+DYixx8ht8eXEtE3+kHqoWSYhFsxi
+          ODB/kxWV+ktX7KB2MG3Fu9OgXKsfbB1uCWOGIYpHka/7dVFAi9QGDjE2gA9BJhZ/nQZ0M0g8uIvAtuPI2gN93jqssAjgQwoV0r+q
+          C7xNqPAj2uuyx7EP1Q7NGFDqVFkuplzZR5VhXW01Cq8OHDaTwPf3pKHrZEm/5rDGNI+ZzGgVttBvJxkpfXT0OOCFtcg7TyKDHR1t
+          qX10dD6fjgBc2/eVi4KFQPO007P+v31cu1GD2ITgNK9N9OaW2DDqRssIG2WVUol9zfQX+An++7zkIOobSN3AH71+xBS95JWZvMZh
+          nxCNgtuFMgFIxJvHHWm6tz1sI9vhmXei7C7oR/WTkYxHQmsxjYx49ivs1bQSW0i3CkPTcRmOz6yM4ZKE5omT2SxTT2tuDNefpf2w
+          TgQ4ESaPIFTzCETtSOoy4yGYOEQzSwZlj9KnFZ9muOslQk9gLqP9zEFP57zExrXm0aTSXVnGRAld9Z7c0XSfeI59vhMVgBq4D50C
+          ajcvr9aXwKXruf3J68kT71LM8wk4jJ60fxOgYt1jpjxSXjFH+KNfB0Bq6aHhoVqPvUuYuc3klPDfMIQWbaE8KgHMrwfKoACMpsRW
+          sxIaAz3h+KvCDXKbQ80KKMmUx19foBhTrrAXiw/aMKYQwshKnQgySu2EIsReXlk8fOwha/lI5bLjKWfVKulcXVQfQah2dLQ76bg3
+          qT1PUFsPaK7a+TwHMa5sn8y3yz6bgPHxkQa2B98mNGEATQP9jZYzLAVu2ADtArrvPUAyxX/H3L4wqavtbdImUvJJVqFQzcwjJ1BH
+          M6gyDKmeiazuTheJYgR+Cs7lUvkZPhApRiXia7cGgO7KRn+ITd4uqsBZAX98GqDFIg2Nk5qIshi87Ufx0yj+2dPo5GoV0ltz0sVP
+          81OQE2cY2xHN05UZFKF4bP+4tIHrO8GDfoAhZ82zKmflBj4heiXNyQVXYJvKoL+1sGmgPuknj1FvXjr51E7Krlu13GMn9Wd5yG75
+          P+UkFkTrH7q6xu2+ejfY8HmvL6umMt27AXq8+uwV4frq4H8UOqxJ
+          """
+          Path('video-feed.js').write_bytes(zlib.decompress(base64.b64decode(payload)))
+          p=Path('app.js');s=p.read_text()
+          if 'import {mountVideoFeed}' not in s:
+              assert 'function render(){' in s and 'restoreWritingDraft(); }' in s, 'Unexpected app layout'
+              s="import {mountVideoFeed} from './video-feed.js?v=feed3';\n"+s
+              s=s.replace('function render(){','let stopVideoFeed=()=>{};\nfunction render(){stopVideoFeed();',1)
+              s=s.replace('restoreWritingDraft(); }','restoreWritingDraft();stopVideoFeed=mountVideoFeed($app); }',1)
+          s=s.replace("from './video-feed.js'","from './video-feed.js?v=feed3'")
+          a=s.index('function videos()');b=s.index('\n',a)
+          part=s[a:b]
+          if 'data-feed-src=' not in part:
+              part=part.replace(' src="',' data-feed-src="',2)
+          s=s[:a]+part+s[b:];p.write_text(s)
+          p=Path('index.html');s=p.read_text()
+          css='/* video-feed-playback-v3 */\n.video-feed{position:relative}\n.feed-player-slot{position:absolute;left:0;right:0;z-index:1;overflow:hidden;border-radius:14px;background:#040912}\n.feed-player-slot>iframe,.feed-player-slot>video{width:100%;height:100%;border:0;object-fit:contain}\n.feed-player-slot>[hidden]{display:none!important}\n.video-feed .video-brand,.video-feed .video-tools,.video-feed .video-title{z-index:3}\n.feed-sound{align-self:flex-start;flex:0 0 auto;margin:0 0 6px;padding:6px 12px;border-radius:20px;font-size:13px;background:#102537;color:#fff;border:1px solid #45e1cb;min-height:36px}\n'
+          if re.search(r'/\* video-feed-playback-v[23] \*/',s):
+              s=re.sub(r'/\* video-feed-playback-v[23] \*/[\s\S]*?(?=</style>)',lambda m:css,s,count=1)
+          else:
+              s=s.replace('</style>',css+'</style>',1)
+          s=re.sub(r'src="app\.js(?:\?v=feed[23])?"','src="app.js?v=feed3"',s)
+          if 'rel="preconnect" href="https://player.mediadelivery.net"' not in s:
+              s=s.replace('</head>','<link rel="preconnect" href="https://player.mediadelivery.net"></head>',1)
+          p.write_text(s)
+          p=Path('scripts/build-all.mjs');s=p.read_text()
+          if "'video-feed.js'" not in s:
+              s=s.replace("'feed-order.js',","'feed-order.js','video-feed.js',")
+          p.write_text(s)
+          p=Path('scripts/build-mobile.mjs');s=p.read_text()
+          s=s.replace('src='+chr(34)+'app.js'+chr(34),'src='+chr(34)+'app.js?v=feed3'+chr(34))
+          p.write_text(s)
+          p=Path('scripts/mobile-entry.js');s=p.read_text()
+          if "new Event('miraa:native-active')" not in s:
+              s=s.replace('window.MIRAA_NATIVE_ACTIVE=isActive;',"window.MIRAA_NATIVE_ACTIVE=isActive;window.dispatchEvent(new Event('miraa:native-active'));")
+          p.write_text(s)
+          Path('public').mkdir(exist_ok=True)
+          for f in ['app.js','index.html','video-feed.js']:
+              Path('public',f).write_bytes(Path(f).read_bytes())
+          PYTHON
+      - name: Save update
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.js index.html video-feed.js scripts/build-all.mjs scripts/build-mobile.mjs scripts/mobile-entry.js public/app.js public/index.html public/video-feed.js
+          if ! git diff --cached --quiet; then
+            git commit -m 'Use two persistent feed players with sound preference'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
