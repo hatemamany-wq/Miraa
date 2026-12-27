@@ -191,11 +191,24 @@ jobs:
         with:
           node-version: 22
           cache: npm
+        - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      - name: Use preinstalled Android SDK
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          sdk=Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or '/usr/local/lib/android/sdk')
+          assert (sdk/'platforms/android-36/android.jar').is_file(), 'Android SDK 36 is missing on this runner'
+          Path('android/local.properties').write_text('sdk.dir='+str(sdk)+'\n')
+          print('Using installed Android SDK:',sdk)
+          PYTHON
       - run: npm ci
       - run: node scripts/prepare-icons.mjs
       - run: npm run sync
