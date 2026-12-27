@@ -1,4 +1,5 @@
-import {mountVideoFeed} from './video-feed.js?v=feed3';
+import {setAdPlacement} from './ad-policy.js?v=ads1';
+import {mountVideoFeed} from './video-feed.js?v=ads1';
 import {publicationFields} from './publication-policy.js';
 import {communityRequest,communityState} from './community-gateway.js';
 import {startLaunchActivity} from './launch-activity.js';
@@ -33,7 +34,8 @@ let siteSettings={theme:'default',announcement:'أهلًا بك في مرآة �
 let pendingAction=false,storiesLoaded=false,myActivity=[],myRewards=[],activityUnsub=null,rewardsUnsub=null;
 let memberProfile=null,profileReady=false,profileUnsub=null,blocksUnsub=null,mineUnsubs=[],blockedUsers=new Set(),publicData={},mineData={};
 const editPages=new Set(['compose','addChapter','uploadAudio','uploadVideo','offer','comments']);
-function autoRender(){
+function refreshAdPlacement(){setAdPlacement({section,page,id:arg,eligible:!!(user&&profileReady&&memberProfile?.status==='active'&&memberProfile?.age16Confirmed===true&&memberProfile?.termsVersion===TERMS_VERSION),visible:!editPages.has(page)});}
+function autoRender(){refreshAdPlacement();
   // Keep actual DOM nodes: a file input cannot be restored after innerHTML replacement.
   if(page==='comments'){refreshComments();return;}
   if(pendingAction||recording?.state==='recording'||editPages.has(page))return;
@@ -53,7 +55,7 @@ let sx=0,sy=0;document.addEventListener('touchstart',e=>{sx=e.touches[0].clientX
 const btn=(label,fn,alt=false)=>`<button class="btn ${alt?'alt':''}" data-action="${fn}">${label}</button>`;
 const notice=txt=>`<div class="notice">${txt}</div>`,empty=txt=>`<div class="card muted">${txt}</div>`,ad=()=>'<div class="ad">مساحة إعلان — غير مفعلة في الاختبار</div>';
 let stopVideoFeed=()=>{};
-function render(){stopVideoFeed(); if(user&&profileReady&&(memberProfile?.status!=='active'||memberProfile?.termsVersion!==TERMS_VERSION)){section='account';page='';} $('#back').classList.toggle('hidden',!page&&section!=='games');$('#tabs').innerHTML=tabs.map(([id,ic,t])=>`<button class="tab ${id==='home'?'stories-tab':''} ${(id===section||(id==='home'&&section==='stories')||(id==='extras'&&section==='games'))?'on':''}" data-go="${id}"><span>${ic}</span>${t}</button>`).join('');$app.innerHTML=page?detail():({home,stories,write,messages,competitions,audio,videos,chat,generate,games,market,extras,account}[section]||home)();restoreWritingDraft();stopVideoFeed=mountVideoFeed($app); }
+function render(){stopVideoFeed(); if(user&&profileReady&&(memberProfile?.status!=='active'||memberProfile?.termsVersion!==TERMS_VERSION)){section='account';page='';} $('#back').classList.toggle('hidden',!page&&section!=='games');$('#tabs').innerHTML=tabs.map(([id,ic,t])=>`<button class="tab ${id==='home'?'stories-tab':''} ${(id===section||(id==='home'&&section==='stories')||(id==='extras'&&section==='games'))?'on':''}" data-go="${id}"><span>${ic}</span>${t}</button>`).join('');$app.innerHTML=page?detail():({home,stories,write,messages,competitions,audio,videos,chat,generate,games,market,extras,account}[section]||home)();restoreWritingDraft();stopVideoFeed=mountVideoFeed($app);refreshAdPlacement(); }
 function storyCard(s){return `<div class="card item" style="display:flex;direction:rtl;align-items:center;gap:12px"><img class="cover" src="${safe(s.cover||logo)}"><div class="grow"><b>${safe(s.title)}</b><span class="badge">${ageLabel(s.ageRating||s.proposedAgeRating)}</span><div class="muted">${safe(s.author||'كاتب مرآة')} ${s.moderationStatus==='pending'?'<span class="badge">قيد المراجعة — يظهر لك فقط</span>':''} · ${date(s.createdAt)}</div><p class="mini">${safe((s.body||'').slice(0,100))}</p><div class="actions">${btn('افتح العمل',`read:${s.id}`,true)}${s.moderationStatus==='published'?btn('مشاركة',`share:${s.id}`,true):''}${memberTools('stories',s)}</div></div><img src="${logo}" alt="مرآة" style="width:40px;height:40px;object-fit:contain"></div>`}
 const workTypes=[['short','قصص قصيرة'],['novel','روايات طويلة ومتسلسلة'],['children','قصص الأطفال']];
 const typeLabel=()=>workTypes.find(([id])=>id===storyTab)?.[1]||'قصص قصيرة';

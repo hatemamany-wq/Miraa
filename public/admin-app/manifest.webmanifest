@@ -1,0 +1,1 @@
+{"name": "إدارة مرآة", "short_name": "إدارة مرآة", "lang": "ar", "dir": "rtl", "start_url": "./", "scope": "./", "display": "standalone", "theme_color": "#0a1124", "background_color": "#0a1124", "icons": [{"src": "assets/miraa-icon.png", "sizes": "512x512", "type": "image/png"}]}

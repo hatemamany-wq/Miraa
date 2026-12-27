@@ -4,8 +4,8 @@ export function mountVideoFeed(root){
  const feed=root.querySelector('.video-feed');if(!feed)return ()=>{};
  const cards=[...feed.querySelectorAll('.video-card')];if(!cards.length)return ()=>{};
  const clips=cards.map(card=>{const m=card.querySelector('iframe.bunny-player,video');const clip={card,src:m?.dataset.feedSrc||m?.getAttribute('src')||'',bunny:m?.tagName==='IFRAME',id:m?.dataset.videoId||''};m?.remove();return clip;});
- let current=-1,dead=false,raf=0,wantSound=false,blocked=false,serial=0;
- const active=()=>!dead&&!document.hidden&&window.MIRAA_NATIVE_ACTIVE!==false;
+ let current=-1,dead=false,raf=0,wantSound=false,blocked=false,serial=0,queuedAdvance=null;
+ const active=()=>!dead&&!document.hidden&&window.MIRAA_NATIVE_ACTIVE!==false&&!window.MIRAA_AD_OPEN;
  const button=document.createElement('button');button.type='button';button.className='feed-sound';feed.before(button);
  const label=()=>{button.textContent=blocked?'🔇 اضغط لتشغيل الصوت':wantSound?'🔊 كتم الصوت':'🔇 تشغيل الصوت';button.setAttribute('aria-label',button.textContent);};label();
  const slots=Array.from({length:Math.min(2,cards.length)},()=>{const el=document.createElement('div');el.className='feed-player-slot';feed.append(el);return {el,index:-1,version:0,ready:false,iframe:null,video:null,src:'',fallback:false};});
@@ -16,7 +16,8 @@ export function mountVideoFeed(root){
   else if(s.video){s.video.muted=!audible;const version=s.version;s.video.play()?.catch(()=>{if(dead||s.version!==version||s.index!==current)return;if(audible){s.fallback=true;blocked=true;label();play(s);}else{blocked=true;label();}});}
  };
  const position=s=>{if(s.index<0)return;const card=cards[s.index];s.el.style.top=card.offsetTop+'px';s.el.style.height=card.offsetHeight+'px';s.el.style.opacity=s.index===current?'1':'0';s.el.style.pointerEvents=s.index===current?'auto':'none';s.el.setAttribute('aria-hidden',String(s.index!==current));if(s.iframe)s.iframe.tabIndex=s.index===current?0:-1;if(s.video)s.video.tabIndex=s.index===current?0:-1;};
- function finished(s){if(!active()||s.index!==current)return;const next=(current+1)%cards.length;if(next===current){if(clips[current].bunny)send(s,'setCurrentTime',0);else s.video.currentTime=0;play(s);return;}activate(next);feed.scrollTo({top:cards[next].offsetTop,behavior:'instant'});}
+ function finished(s){if(typeof window.MIRAA_REQUEST_AD==='function'){const index=current,version=s.version;pause(s);Promise.resolve(window.MIRAA_REQUEST_AD('video')).catch(()=>{}).then(()=>{if(!dead&&current===index&&s.version===version){if(active())advance(s);else queuedAdvance={s,index,version};}});}else advance(s);}
+ function advance(s){if(!active()||s.index!==current)return;const next=(current+1)%cards.length;if(next===current){if(clips[current].bunny)send(s,'setCurrentTime',0);else s.video.currentTime=0;play(s);return;}activate(next);feed.scrollTo({top:cards[next].offsetTop,behavior:'instant'});}
  function assign(s,index){
   if(s.index===index)return;pause(s);s.index=index;s.version++;s.ready=false;s.fallback=false;s.token='miraa-'+(++serial);const clip=clips[index];position(s);
   if(clip.bunny){
@@ -27,7 +28,7 @@ export function mountVideoFeed(root){
   }else{
    if(s.iframe){s.iframe.hidden=true;s.iframe.removeAttribute('src');}
    if(!s.video){s.video=document.createElement('video');s.video.controls=true;s.video.playsInline=true;s.video.setAttribute('playsinline','');s.video.preload='auto';s.video.loop=false;s.el.append(s.video);
-    s.video.addEventListener('ended',()=>finished(s));s.video.addEventListener('play',()=>{if(s.index!==current||!active())s.video.pause();});}
+    s.video.addEventListener('ended',()=>finished(s));s.video.addEventListener('timeupdate',()=>{if(s.index===current&&active()&&!s.video.paused)window.dispatchEvent(new CustomEvent('miraa:video-progress',{detail:{id:clips[s.index].id||clips[s.index].src,seconds:s.video.currentTime}}));});s.video.addEventListener('play',()=>{if(s.index!==current||!active())s.video.pause();});}
    s.video.hidden=false;s.video.muted=true;s.video.dataset.videoId=clip.id;s.video.src=clip.src;s.video.load();s.ready=true;
   }
   position(s);
@@ -43,11 +44,12 @@ export function mountVideoFeed(root){
   let data;try{data=typeof e.data==='string'?JSON.parse(e.data):e.data;}catch{return;}if(data?.context!=='player.js')return;
   if(data.event==='ready'){
    if(data.value?.src!==s.src||s.ready)return;s.ready=true;
-   for(const event of ['ended','play','error'])send(s,'addEventListener',event,s.token+'-'+event);
+   for(const event of ['ended','play','pause','error','timeupdate'])send(s,'addEventListener',event,s.token+'-'+event);
    if(s.index===current)play(s);else pause(s);return;
   }
   if(!s.ready||data.listener!==s.token+'-'+data.event)return;
   if(data.event==='ended')finished(s);
+  if(data.event==='timeupdate'&&s.index===current&&active())window.dispatchEvent(new CustomEvent('miraa:video-progress',{detail:{id:clips[s.index].id||clips[s.index].src,seconds:Number(data.value?.seconds)}}));
   if(data.event==='play'&&(s.index!==current||!active()))pause(s);
   if(data.event==='error'&&s.index===current&&Number(data.value?.code)===5&&!s.fallback){s.fallback=true;blocked=true;label();play(s);}
  };
@@ -56,7 +58,7 @@ export function mountVideoFeed(root){
   if(best>=0)activate(best);slots.forEach(position);
  };
  const scroll=()=>{if(!raf)raf=requestAnimationFrame(choose);};
- const visibility=()=>{if(!active())slots.forEach(pause);else play(slots.find(s=>s.index===current));};
+ const visibility=()=>{if(!active())slots.forEach(pause);else if(queuedAdvance){const q=queuedAdvance;queuedAdvance=null;if(current===q.index&&q.s.version===q.version)advance(q.s);}else play(slots.find(s=>s.index===current));};
  button.onclick=()=>{
   wantSound=blocked||!wantSound;blocked=false;label();
   // Touch both persistent media elements during the user gesture. The warm slot
@@ -67,8 +69,8 @@ export function mountVideoFeed(root){
   }
   play(slots.find(s=>s.index===current));
  };
- window.addEventListener('message',message);feed.addEventListener('scroll',scroll,{passive:true});window.addEventListener('resize',scroll);document.addEventListener('visibilitychange',visibility);window.addEventListener('miraa:native-active',visibility);
+ window.addEventListener('message',message);feed.addEventListener('scroll',scroll,{passive:true});window.addEventListener('resize',scroll);document.addEventListener('visibilitychange',visibility);window.addEventListener('miraa:native-active',visibility);window.addEventListener('miraa:ad-visibility',visibility);
  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(scroll,{root:feed,threshold:[0,.5,.75,1]}):null;cards.forEach(card=>observer?.observe(card));
  choose();
- return ()=>{if(dead)return;slots.forEach(pause);dead=true;cancelAnimationFrame(raf);observer?.disconnect();window.removeEventListener('message',message);window.removeEventListener('resize',scroll);feed.removeEventListener('scroll',scroll);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('miraa:native-active',visibility);button.remove();slots.forEach(s=>{if(s.video){s.video.removeAttribute('src');s.video.load();}s.iframe?.removeAttribute('src');s.el.remove();});};
+ return ()=>{if(dead)return;slots.forEach(pause);dead=true;cancelAnimationFrame(raf);observer?.disconnect();window.removeEventListener('message',message);window.removeEventListener('resize',scroll);feed.removeEventListener('scroll',scroll);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('miraa:native-active',visibility);window.removeEventListener('miraa:ad-visibility',visibility);button.remove();slots.forEach(s=>{if(s.video){s.video.removeAttribute('src');s.video.load();}s.iframe?.removeAttribute('src');s.el.remove();});};
 }
