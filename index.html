@@ -9,4 +9,123 @@ html[data-theme="ramadan"]{background:#0b1e1a}html[data-theme="ramadan"] .news{b
 .news-ticker{overflow:hidden;white-space:nowrap;direction:ltr;overflow-wrap:normal}.news-ticker-track{display:inline-block;min-width:100%;animation:miraa-news-scroll 24s linear infinite}.news-ticker-track span{display:inline-block;direction:rtl;unicode-bidi:isolate;padding-inline:16px}.news-ticker:hover .news-ticker-track,.news-ticker:focus-within .news-ticker-track{animation-play-state:paused}@keyframes miraa-news-scroll{from{transform:translateX(100%)}to{transform:translateX(-100%)}}@media(prefers-reduced-motion:reduce){.news-ticker{white-space:normal;direction:rtl}.news-ticker-track{animation:none;display:block}}
 
 .more-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.more-tile{margin:0;text-align:center;color:inherit;font:inherit;cursor:pointer;min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center}.more-tile h3{margin:8px 0}.more-tile p{font-size:13px}.more-icon{font-size:36px}.more-tile:focus-visible{outline:2px solid #45e1cb;outline-offset:2px}
+
+/* video-viewport-fit-v1 */
+html:has(.video-feed){
+  height:100%;
+  overflow:hidden;
+}
+body:has(.video-feed){
+  height:100vh;
+  height:100dvh;
+  min-height:0;
+  padding-bottom:0;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  overscroll-behavior-y:none;
+}
+body:has(.video-feed)>.top{
+  position:relative;
+  top:auto;
+  flex:0 0 auto;
+}
+body:has(.video-feed)>#app{
+  box-sizing:border-box;
+  display:flex;
+  flex-direction:column;
+  flex:1 1 0;
+  min-height:0;
+  width:100%;
+  padding-block:8px;
+  overflow:hidden;
+}
+body:has(.video-feed)>#app>.row{
+  flex:0 0 auto;
+  flex-wrap:nowrap;
+  margin-bottom:8px;
+}
+body:has(.video-feed)>#app>.row h2{
+  margin:0;
+  font-size:22px;
+}
+body:has(.video-feed)>footer{
+  display:none;
+}
+body:has(.video-feed)>#tabs{
+  position:relative;
+  inset:auto;
+  flex:0 0 auto;
+  box-sizing:border-box;
+  width:100%;
+  padding-bottom:calc(8px + env(safe-area-inset-bottom));
+  z-index:10;
+}
+.video-feed{
+  display:flex;
+  flex-direction:column;
+  flex:1 1 0;
+  min-height:0;
+  gap:0;
+  overflow-x:hidden;
+  overflow-y:auto;
+  scroll-snap-type:y mandatory;
+  overscroll-behavior-y:contain;
+}
+.video-feed>.video-card{
+  flex:0 0 100%;
+  height:100%;
+  min-height:0;
+  scroll-snap-align:start;
+  scroll-snap-stop:always;
+  box-sizing:border-box;
+}
+.video-feed .bunny-player,
+.video-feed video{
+  display:block;
+  width:100%;
+  height:100%;
+  object-fit:contain;
+  object-position:center;
+  transform:none;
+}
+.video-feed .video-brand{
+  top:12px;
+  right:12px;
+}
+.video-feed .video-brand img{
+  width:40px;
+  height:40px;
+}
+.video-feed .video-tools{
+  bottom:80px;
+  gap:8px;
+}
+.video-feed .video-title{
+  bottom:28px;
+  margin:0;
+  right:16px;
+  left:76px;
+}
+@media(max-height:500px){
+  body:has(.video-feed)>.top .logo{
+    width:36px;
+    height:36px;
+  }
+  body:has(.video-feed)>.top .muted{
+    display:none;
+  }
+  .video-feed .video-tools{
+    gap:2px;
+    bottom:44px;
+  }
+  .video-feed .video-tools button{
+    font-size:22px;
+    min-height:36px;
+  }
+  .video-feed .video-tools small{
+    font-size:9px;
+  }
+}
+
 </style></head><body><header class="top"><img class="logo" src="assets/miraa-logo.jpg" alt="شعار مرآة"><div><div class="brand">مرآة</div><div class="muted">اقرأ واحكي وشارك إبداعك</div></div><div class="grow"></div><button id="back" class="back hidden">↩ رجوع</button></header><main id="app" class="shell"></main><footer class="shell muted" aria-label="الدعم والخصوصية"><a href="support.html">الدعم</a> · <a href="privacy.html">الخصوصية</a> · <a href="delete-account.html">حذف الحساب</a></footer><nav id="tabs" class="tabs"></nav><script src="launch-config.js"></script><script src="firebase-config.js"></script><script type="module" src="app.js"></script></body></html>
