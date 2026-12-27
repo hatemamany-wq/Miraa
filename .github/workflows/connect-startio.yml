@@ -1,0 +1,227 @@
+name: Connect Start.io and build Android
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/connect-startio.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Install Start.io integration
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import base64,zlib,json,re
+          payload="""
+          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
+          """
+          files=json.loads(zlib.decompress(base64.b64decode(payload)))
+          for name,body in files.items():
+              p=Path(name)
+              p.parent.mkdir(parents=True,exist_ok=True)
+              p.write_text(body)
+          p=Path('app.js')
+          s=p.read_text()
+          if 'import {setAdPlacement}' not in s:
+              s="import {setAdPlacement} from './ad-policy.js?v=ads1';\n"+s
+              anchor='stopVideoFeed=mountVideoFeed($app);'
+              assert anchor in s, 'Install video-auto.yml first'
+              context="setAdPlacement({section,page,id:arg,eligible:!!(user&&profileReady&&memberProfile?.status==='active'&&memberProfile?.age16Confirmed===true&&memberProfile?.termsVersion===TERMS_VERSION),visible:!editPages.has(page)});"
+              s=s.replace(anchor,anchor+'refreshAdPlacement();',1)
+              s=s.replace('function autoRender(){','function refreshAdPlacement(){'+context+'}\nfunction autoRender(){refreshAdPlacement();',1)
+          s=s.replace("from './video-feed.js?v=feed3'","from './video-feed.js?v=ads1'").replace("from './video-feed.js'","from './video-feed.js?v=ads1'")
+          p.write_text(s)
+          p=Path('scripts/mobile-entry.js')
+          s=p.read_text()
+          if 'startNativeAds' not in s:
+              s=s.replace("import {Capacitor} from '@capacitor/core';","import {Capacitor,registerPlugin} from '@capacitor/core';\nimport {startNativeAds} from '../ad-policy.js';")
+              s=s.replace('if(Capacitor.isNativePlatform()){',"if(Capacitor.isNativePlatform()){\n if(Capacitor.getPlatform()==='android')startNativeAds(registerPlugin('MiraaAds'));")
+          p.write_text(s)
+          p=Path('scripts/build-all.mjs')
+          s=p.read_text()
+          if "'ad-policy.js'" not in s:
+              s=s.replace("'video-feed.js',","'video-feed.js','ad-policy.js',")
+          p.write_text(s)
+          p=Path('index.html')
+          s=p.read_text()
+          s=re.sub(r'src="app\.js(?:\?[^" ]*)?"','src="app.js?v=ads1"',s)
+          p.write_text(s)
+          p=Path('scripts/build-mobile.mjs')
+          s=p.read_text().splitlines()
+          for i,line in enumerate(s):
+              if line.startswith('const html='):
+                  s[i]='const html=(await readFile(\'index.html\',\'utf8\')).replace(/src="app\\.js(?:\\?[^"]*)?"/,\'src="mobile.js"\').replace(\'</head>\',\'<link rel="stylesheet" href="mobile.css"><script src="mobile-settings.js"></script></head>\');'
+          p.write_text('\n'.join(s)+'\n')
+          p=Path('android/app/build.gradle')
+          s=p.read_text()
+          if 'miraa-startio-v1' not in s:
+              s=s.replace('android {','android {\n    buildFeatures { buildConfig true }',1)
+              s=s.replace('dependencies {',"dependencies {\n    implementation 'com.startapp:inapp-sdk:6.0.0'",1)
+              s=re.sub(r'versionCode (\d+)',lambda m:'versionCode '+str(int(m[1])+1),s,count=1)
+              s+='\n// miraa-startio-v1\n'
+          p.write_text(s)
+          p=Path('android/app/src/main/AndroidManifest.xml')
+          s=p.read_text()
+          if 'xmlns:tools=' not in s:
+              s=s.replace('<manifest ','<manifest xmlns:tools="http://schemas.android.com/tools" ',1)
+          if 'StartAppInitProvider' not in s:
+              s=s.replace('<activity','<provider android:name="com.startapp.sdk.adsbase.StartAppInitProvider" android:authorities="${applicationId}.startappinitprovider" tools:node="remove" />\n        <activity',1)
+          p.write_text(s)
+          p=Path('tests/novel-publishing.test.cjs')
+          s=p.read_text()
+          if 'const mountVideoFeed' not in s:
+              s=s.replace('run(source);','run("const mountVideoFeed=()=>()=>{};const setAdPlacement=()=>{};");run(source);')
+          elif 'const setAdPlacement' not in s:
+              s=s.replace('const mountVideoFeed=()=>()=>{};','const mountVideoFeed=()=>()=>{};const setAdPlacement=()=>{};')
+          p.write_text(s)
+          p=Path('privacy.html')
+          s=p.read_text()
+          if 'Start.io' not in s:
+              s=s.replace('لا توجد شبكة إعلانات أو مدفوعات داخل التطبيق مفعلة في الحزمة الحالية.','راجع قسم إعلانات أندرويد أدناه؛ لا توجد مدفوعات داخل التطبيق مفعلة.')
+              s=s.replace('</body>','<section><h2>إعلانات أندرويد — Start.io</h2><p>تتضمن نسخة أندرويد تكامل Start.io للإعلانات؛ لا تبدأ طلبات الإعلانات قبل التسجيل وتأكيد بلوغ ١٦ سنة والموافقة على قواعد مرآة. قد تعالج Start.io معرّفات الجهاز والإعلان وعنوان IP وبيانات الجهاز والشبكة والتفاعل مع الإعلانات لتقديمها وقياسها ومنع الاحتيال، وفق <a href="https://www.start.io/policy/privacy-policy/">سياسة خصوصية Start.io</a>. يُطلب اختيارك بشأن تخصيص الإعلانات، ويمكن تغييره من «حسابي — إعدادات خصوصية الإعلانات». رفض التخصيص لا يمنع استخدام التطبيق. قد تُعالج البيانات خارج بلد إقامتك. لا تعالج نسخة الويب الإعلانات عبر هذا التكامل.</p></section></body>',1)
+          p.write_text(s)
+          PYTHON
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - run: node scripts/prepare-icons.mjs
+      - run: npm run sync
+      - run: npm test
+      - run: chmod +x gradlew
+        working-directory: android
+      - run: ./gradlew assembleDebug bundleRelease --no-daemon
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-Android-test-ads-and-unsigned-release
+          path: |
+            android/app/build/outputs/apk/debug/*.apk
+            android/app/build/outputs/bundle/release/*.aab
+      - name: Save integration
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.js video-feed.js ad-policy.js index.html privacy.html scripts/build-all.mjs scripts/build-mobile.mjs scripts/mobile-entry.js android/app/build.gradle android/app/src/main/AndroidManifest.xml android/app/src/main/java/com/miraa/community/MiraaAdsPlugin.java android/app/src/main/java/com/miraa/community/MainActivity.java tests/ad-policy.test.cjs tests/novel-publishing.test.cjs public
+          if ! git diff --cached --quiet; then
+            git commit -m 'Connect Miraa Android to Start.io 211667361'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
