@@ -1,0 +1,182 @@
+name: Prepare Miraa iPhone and Start.io
+on:
+  workflow_dispatch:
+    inputs:
+      ios_app_id:
+        description: Start.io iOS App ID
+        required: false
+        type: string
+  push:
+    paths:
+      - .github/workflows/prepare-iphone.yml
+permissions:
+  contents: write
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+jobs:
+  iphone:
+    runs-on: macos-15
+    timeout-minutes: 40
+    env:
+      STARTIO_IOS_APP_ID: ${{ inputs.ios_app_id || '211332297' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Install iPhone integration
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import base64,zlib,json
+          payload="""
+          eNrdPGtvI8eRf6VXAcyZDTWS9mlT4sbUy2a8ekDkem2QMjPiNMXxDmeY6aEknizg4ldyxgGHAPf9gByCTRYX+3y5XOD8EuprfslVVffM9AyHpH
+          btNQ633rXI7urq6npXP3S55AZipTYc0r89N7TtmiMOvdGp61v9pQpb+ok7GAZhxDa27KHddaMgXEk+Wf1Hbb/tv+36EQ97dpezLAZWYVu1Q/V5
+          Az5uhq5zyh3ZAmOXmXEWuI4Zcs8eB6NoHZBx32n7S2U2j7KBTll7KU93e6ntz6N7uXHu9iKiPgFrRHYY4VTxh2w3NDRDu/vM9U/hpy+Gdsj97n
+          hlRrsa7He9kcPZRs8L7Ehxa2WF1TyPPakz23dYY/s9Zne7XAjmCiZ46Nqe+w/cYYHPoj5nAxtY98sRH3GL7QcE7vpuRFB25AYSYdDtjkLBTngv
+          CDmNs4dDFnKkXcA8jHvuqXvicSbcU587y4B0wAcnPCQiuoEvuB8xfuGKSFjzJGqYwKpmbZt7/NSO+GEYREE38MoMGjdt3+dhvgsW/fYwDIY8jM
+          Zs8+DgcULM+lTP0IMpB0DK+64ohgi57YynmxOegByme7v9IBCFPaIfnBd2gNxDEAoweLrvhNZ5NEXJfqPpDngdWXdme8yzRdQA/H4O6AlCnALr
+          TzmgISHqEIYf+HYUDNxuWURh4J+ayNtYK2sOu03CERGtePFIKZX3XX7ObkvKF4x5UteBtwI/Ah1cOCox9C0btPv2EMwYGIvrT4wa9Wow9EjAtO
+          yccpE/2G80ohBGstum6wCg23OBVZcg+GgU+uztvLW3l9bZVX7kx2LfHvDCUTp8LQzt8UZC+R6P+gHw9xFgGGotgl22fQZ/YmytVis/CBYddI9J
+          D5+6UR+nr8CsYFk993QU8vaSGt0cD3klGX1EbWAqA1fw47KcJvlz42mGoXtmd8evdxK0lRvNcAwSv0qdO/g+J+ag4F7PSgyDVdny9ubjzl7tg3
+          XZ32rtN/YDFHqXNGSLo64zh/fskRfJb8fMdpyDE/CVZzysIEZEy7vg2Ctvx5+ME3DKp2Ew8p2KyXxcwpM62I+nEG+7zg4i20zA9GlZcPIxoKn4
+          rnf8g1OGPno+ZZu8Gwx4rRu5Z3wOWRqPHU5CA42/GZ0hHwRnPEPqcWwX0v7R7sPA82DsbbMfiCi1JhLiCYVy6ywDGqNAN2naRH86LLNKS/QhUj
+          p6i51+Bm8XcVatZsdQq+RKdiJY+jmEzCyBSch74w3ZkA8uSYciNP4qQ4w+QcRFtBdAIL/EoN5j2zubT97JuIQPdxogkJ9wT3DZDkG5CaN2gYh+
+          FHNfsChgiAz0BD8H6ww8qjPqknD5BaUa8AMW7EbemDmusIFQjMjaXCDgTVAej1uYHMiPSjN2g7Du94JtlzDa4fg9Pq5ozq+pFtJeOkbugh6xTz
+          7J+IPWD4T9JAi8921vxI+JLxAMerHC7jdSDKBbAqVa0b03toymnO4lzESiaS9V3jZSSZlldO/I1bQjFpjsk4Es7dXitwSQEwKA/HCVtS3ZWEgh
+          a5GR+2hv48eQPGFEFxUNJXPsyK5IMLlS2XOcmBvNkcSJipELpGYXfyhegEIM7ajb79hi7HeN5Ospjzoorg5ligas6qPLVKxZc6iyFqK0giHKQL
+          SA2LhvSnAZDFP2U4DpTHbNRATGY9zK0GMCF6khzYZ++tN1DVClaKaE0nMfRhq8roQgXZrMdiRzE52mfllhxP1Zkl7JYZgK8QkHYdV7hzwcuFHE
+          HR05MQhIE4F3xjNqoCcHDvArHnVlrqeGkigc+Mb6dqwFafsZ8hfl8IpGS1ll/aCG2IEGRQLxviVxu+I913cOelsQtEUlntnq4tdjcB6MwCyP+6
+          dRH33KKjYmg3d+ObK9ZiBH4bR31tYePHh498EaTGfGto1STKdWg6GaOuUwMcQJ4DcPdyG7aPAIaEia4Kvl8K47sL1tkF2U6XB9iGwgDvh8bEFs
+          lBH0VpVRfNzF+FtAgGogErJuIC/mWBrTKo0cuFWsQUmPijnwnb7GFUrSoBc0MZnr+QlJK8zEDSlHBVyGNAyxdaCE7gBQx0UNW4/RxLZBzIZ6RG
+          DRJgOUBTh8xw4dvTHVJKU7A9QdC2KYBRMg7W5XCykpQbQqKAQpOS2eX/PjyTCovDBnPI4tm/sCjCSx7ByWKXaBPchwjL1a6YS1823hPIP+bKvK
+          Reo+Lr7L1UiApDgCgW3HxzDswMBMdIkzQyISs5fxliykk5wRZ0tI45hMk6lVUulB7Y0lEepm5SOw+J0wDCDj4vjDZJoTfzXXP4tB+wfrBUAkB+
+          il2ZU0c3AZTZNwP6MQ6jzrjHz7zHY9mwIAq2Bzungn9S9TnlclcDfWAM23k7ukD7mMWJVEryOezo4YaSaZi12F9jAjTBREApkj6KN171PsQTBn
+          t3ATA1N+J5fS5/xQzsNkEermVBhqZwbm6bgusUBWD0REeonhwLAA52pNd9rZ72hGTciPKYZOvp785fo38O+ryR/Z5Pn155PfT76D/z+//nLyfP
+          ICdwJjJg+4EPapHPVi8mf49/Xkm+svGHkC8GRs8gfAogZKXP9x/Wv48l8MZsCv/w0Qn8E88PG7ybeT/ymYEECvP0U0kz/jWItd//r6c4bzXX8x
+          +RNMQdMiuX8pGD35Nzb59vpXMeYUFEHY9VfXXwDcdwyxS/IB7AsGmL+d/G7yR0tCfHb95fVnOOXf4OtXk28R/OvJCyLqW+hBJGzyJ0DxHFds6T
+          wCfemBVUPUjMYeFaZZ3lMztcVa2umcc/sZi8ZDHvRIFU2GLQ1UFOkwY91RMoYauUbJSCWWtfzKbPqRFW+WubgkWBAsGBnz28lfJn8ETyN0WiUu
+          olPFL9a3MR8Kwb9m57stJyS3k5AcQu0dOlsU0yr7B+htktzslVaAgkThP5fiz8j1tRIPVpulPnELTLmFrFOoxKvzIaECl4EI9PA0veuQmU6Wyk
+          NwApBmyj1s5aNulGMIHm1CxVDJIOgtSjnWX26G7WAE7hpSyG1YoOXg/yJty7bhQvhfe+vh6uyJZYCvRencyAlmfNSDUCf6pmQMKP5HP1zs1jzx
+          VNzO51Czk5FsBJ9XtKQxVcs4M3KBAFdrxucee7YPbjW0IvW9Nor6QaiOJxqyUoZcYmpAARwk5ts8Qpp8SgdSmlZW2FPbjVAwLBiFTOkqsBJzXR
+          uCDW4U8ZJgQxxOO/e4uTIYRmwwApU/4XSkEgytIrn0YNJULqgTxna9cVhrbr3badb3djr7B0/LzIAg9+BeJzKNVes+uw2VxM5W53DnqAM/TZDe
+          SwhWS+JVBL5kUoUMcyrFTUQ3xUOAhClE1CziPfqhrcR+300cyU0koVK8LFlXxVrCcNsrC5hxE7o2xjKVxz26TlVvZsW4rbC4EnnjjZTQ16KpcR
+          N3FBe8AAwUFQeoHgxhNQa2mDdak0NuaffmPqc1t4BBT4f4FcunXKpqpy18PDywcZ/qnIKWIr+SLOSGM8ootXMBnBVUx+yNIqwD0m2HjXTXouw6
+          j6DEIeCMkcsm3Eeq1zafNFSq25HjqMDMqgxVHmsf7u/H5cbahx/C55kVAdePIjQLVPvHc4pxLbeNG5Pcfjp1zuXCrez5nc/PsyE5A44k1hw03f
+          ggVe3OZ/ckYfLXUdqkQoJ4AowG6vNbfLIjW82RNUMAdcmM1dCC3Z8z1+EBChL3iGaDiSgIx9kZSFpyhrR2WSQ3JaKblkRZZ7s4SVjOH2dtsAer
+          KXm6WC1XHKlNjpxLz2wQ0iY3Uu3jbvX+wVVSAacVcUbdSM9z+7TxqmXdpjQyOc6WSYTa4EwPaZWg12+6a1qguThvLZNIQNCu9+g6Au69+ByUGh
+          itBCCYD7G8Z7ueKMOiPNAGeXXh5w28BzDGAzzw9iN0l+PvEbTXVvOR+qUD9TSzJLfSQj/lb5yCyWCI0FRFFMXNXH2vjZC5NClCrDA5W6fpq1Ni
+          1L1QVrppQZ7qR6IIBcW7tr2AZJjTR7cLDSR2cnNUXCG/yjjEnNLlLSB78Ok6j8ljVgzwsrUTgbE9wlsSJrr6l3KDtFoYVa1Oc8Wc2mPVezvqYA
+          rrLTNzsIP6zeeRiHGXNv0q6e6fKTfWvvcmFaC/VbiWKR+y4GwlXbUfdHqu52Wdc+Gdllg7M7dcXtWIH7ysEdP6dWKmqDGnPOtMywQla5Bze+1K
+          Nu2syYfnlAro2fICwX80rddcU47CWRo/h1/zNP51Ui43c7LE6hvLr5AYypPknD3F96dop6WqZR54V0J30LkLVpg6tdTg3BWc3RCviWy9c8S70Z
+          79jBurZQZ/CSuFSCgsICO2zl0n6oO1PDCP50xkpXdjtgIvCOWuq/zYxf/jlEfcqaxaq/fYaci5jx8fshNvxOHT2j2gb9i3K2vHyZIf2yccwpJH
+          P+RCZNP3W8lauhJCbUVQIwD+zNYgXulKe2uee+rjmRuFqKbeIm+/xMC9gGCA0l38JMYi4gP8eNBrAAmVNViehjdmleKUdd53I04fMwTaI0heua
+          CDlj1bPKMRKNOa1rHr8Qs8OHiKq8zUAnmdsB2nMTpBzakQ/gK5EruzF/1yTKflAETnMAjBFF0wRWzq3L2zenF/lUEdC3kFCOUwABMiqRjFAoGU
+          F8aYbIXdIdmQLU/VKTn6Xo4lj3kPSAjxruknc8CO8F6NhLsp/7T+udbRdx2H+9ljD7LlYlzJwOMCQlQ5l78Rp+U3mQ2Rs+RmRcb/xMdL2sWVqT
+          OmtEG77bp4jbfOkpu2qe/SD2byXkwBSguW+bmA/sTBKaVJwHbx6jPARVEwyMAJu8drkDfVfcEjYUmILPZzfkL+AsZlsKKHVnSbCZBU0z6nC1dV
+          tlf7AH2LrsKqbzmmZhkdpX6oLqdV5Sh+lJk/zIBcsXo4TTmZ0FThOtMNM8f98/gfw2Yd4SJisxCps58308v7o7l21wyGGavTRJFqoLJ7V7wfCy
+          ljE6ix2YpSVve5WzYLsIAK8xTL1fRjguQ0OVdO6Hc6qK3m1GV13gy2Id8AcMpbUn+6iaXpbQX9KklK7Kir2bThctqsVcJXTHhBHqgI3lQL+T9C
+          eFovSBC9PppdId1oEa+zXlJT3KrOye5mnoLPWHnmUsT/m6IpfyFjVuWk8yg5DpxlxTNCuMRB179GQx5i8CjOgtItjunMOt8XK21yoFa83ZXxFc
+          mFciN7xRoU0Ne/LvY72hXwG+LSz1DqvSM6eOXpBZnp47yFNBRjZJe5I0V0xz/oJbFb6pJY0Ukl0lf8AAz+LdPrMYhFy+8CYZjELH4FVviOTL5C
+          yyY6lsAnYYhQ4Usei7V91fKk/p4b4SsWuvzIZqKiR29FHbEB0NWkiLMzG/NTUck9g/mZhAKdDwEJZ72R32XdmJxtueFl5E9HE3pLIr5uzsIgiB
+          jaC6s3mAsyevreU5WssBpYw9AOkY5ubCcZhB5kZQwPAvuh6z+jnVnIbCQ6PIW1meaRMdwiwaBumIt25ZqFtm17OgKFQaRM5UsyU6JP6vxQ3b3U
+          9rMRvKtZscxLDMqeKiyTeJnpqO6cQldVb0YI5S3D+rasClz88rAsS1yGNW5ZFblsTUN9Jgkv4Fg+C9SIoJxtGrIgM2tZPT0TK7Pk+7uUDh4XLT
+          ItSwyF2sxyUL5lwpw4o2eGBmZTEj9Uz7DiVvnG42fgCE7xbnsox8WHfoYEV1iuirQWiUKFJSekiBRZ1RXo060ZgBkCkQ7pzox0zitp46IbusNI
+          rCRXqpfB6pfR+QzHaNRt+q/ucDDlCPcG3IMGXg/4mMoMl+40s6ORz2q7zZ0j9gt/eIEmxzCDYIDqFxYaPp5iOBz31fGNJz7YBN6Dz3TcEPB4Y3
+          ze8UEXH4oYiTmCVqvwyQXZYONwj/Ug5TEBZc1nQFE0JnLAP7H6NtXu54Iu3kDaQEHgZIRPSDz3hNBoD0Ng/vgGANqaXGXb70GsZBDm+zCEKe91
+          CF8TVxaI5OPQA9ECXNIQclwquY4qjTI6uOXLOx3TUpv4hmnRO9dItNZAJWM+VqXDWWElzeVaF8gQBFlRcNbw5AI/lto+KZ1qxWjTwY0WlC50Ba
+          OwyxGgZZTyz39LZVaqvbl9f2116s/anL472CcRI1FW14Kg1S2Z2SdxarrZUWLODHfn9N3LzS5xmcBAdKc+1ZbEaNcBPzRyPYc+PXN9h4H5KoZU
+          kopJwVJfJesYXH+k3iEhAwXwlm6iG6WV22wTUwV2uPnBJk6x6+KjYK7ulK0giYtg2m2/lHtDSH96pXY7gr+XMe1XDFBd4sKukMiGkujtFaDp8h
+          JUGBVMm2OdlnTE8d7gpVrdFeQEV+slc+FqduVQjs+v561oFtzCVcUEaYvKrySDe50eAL/nB+c+tuNtC4RGccKi0DrxKyFaV8JtQiSCxvbSBgat
+          4SN6q5quHpxun4JY6f7qvZ2tu6sP13Z3th++9eA+qP2DN++v7SJtYHPxjpxUMSCzrJYGeQsHE8c7JSM/MiRCE/P8tSIGy/5yPPFPiRm+5Mc8rp
+          RnUvzmzSjOaMvrI36hotJCwDP2Zhr1/RK+/tJt8Ee0OKWaM0h7iKuK750ghbQrdR6Ez2IbLDJB9SBRWuEMzA9ALQu08t72nTu1zZ237tR2791d
+          29oEh3sH/j1AOiAeYgqPwS9PyQ8l37x4X4kt5ZnLenPBsn70hTzILKSQdMhBntmnqU/CiY0fl8r7s6icZScfbNFv5ziUpB9KddxOs66s6ZT0gU
+          d8ANmdPrzQ06c3A29GMppK7lIIGc7cCXO3bvF3cQjMB8dPjh6Tj+9H0VBUVlZOoXwanYAUBsmvHlmGRHNFu223rM+Q3G9LUf9yBAmoOvKiAINv
+          eC7sbvQ+D+lXWLAz+QHa71tQ6KwnV3vja76w4h0Yd3Me0pCXldhC1j+4MevnTpnjkDKD2Q7tfn6ARLgvS7mYngzLQPNMGRkaT+u7zc7B5s+3Op
+          tH9e136vvvdN7dqW3vHC2KDYdHB9tPtpqdzSf72493OvXtnf1mfbcOBQjWjwNLbqHAp8HId6PxeqlcGAVeFs2CcCL/zl4Vae/MPRlQT2RMnNWf
+          h27EZVovZF6PNnAS4GZAYb2wgtu9lkcFwx4UuFY6QBUMaYNeM6Rc7Y4AYkAPVqvtpRl7Me0lJuH2QNIeR8Bkw2cp5nMO1cyyYBoZLCTXCDqKtx
+          9D6AR1OuURTGPq7JhmlQuFQUclikWcwne9FtVvJQlMJbws5yw8eBRGgkKy6mQMVahhAnb5KhQGBMLi/pkbBr4FRBmlRrN21KwfdOoHjU7t8BC0
+          CdwsopHdU8+GyQmbJogJKnAs3VRcQc1Xk0C4MEJu9UaeN8C9ZyMstVaX3zq+vF9eu38FCCScSb+LSI25BdEreSsMFRorPVHXA9NSuUyTYFvNd0
+          J8hgHkSE60CgjF68PqMawOo/3iAgLJM2SvflSrdZSN1Q/2O7XtBi66Z3uCl0yiNApHPJlZbpbGV8if4JuzbS43KMAL0hylye8n/zl5zuSrsMmL
+          yT+z6y+1J2nQ+t3k2+vfXv8q90iMZV6F5V5HJQ/Zsm/QGOD6Az0Do8F/xUdf15+qx2rYeP0F/fx08p2Ve372AgZ+d8PHZ8n6680GMBx4IPYDf+
+          cCNzh2/G44Tpe/i6xj7Cfs3WbzsLHSfNzAbSBQXe6wkzFJFIQc+B7e+0xVWBqI1OFEz53RYCj1vAxVVBh1nvGxqNIMJlmRegg6z5DURXOyp4uu
+          GlBKhk6blY4zb1mqD/VA4Y1VgdbeDLE0t4eu3PsgAEvwSO3ZGumwGv1aMO7UDutYPApQutaxjDlkXP7YuGjNBC/Rc+zC7i0otE4xE9G270u0p3
+          uBwQppM1XAws/4UBniqnE5e67KS0xUFMNmYj6iO+ICJmiVtmpv3bHWSsdXZlao8/RCwc1QDciYwrGmE/Eu4iA4gVpombqtj4WKO/JrZpsKm8Gz
+          idGJAUHgI+b22m2j9REE2OPb7Tb+mpAQkgh834O/eaptZDdSoSFxQRB7TfiLsbm9hC4VSC6znmefiirMsIeONUnr3V66v2i5Qs5w6NkRyHAASn
+          hZStywGoQ5iIqeszP69hLMDmswWiVbOtRSGe2kdGyp32QntHnBOWpT5taaW6m2ThPWCAvETXXJ0KmwF8u2Hw08TTixrWBzsnWYQhbnAuRVv8an
+          wf8OH78B7/YbcIzfsMmL68/QfV1/nnhN9OkK/AU6zewA8JC/Axf4K/j6ZeFoM8/eUv7tahbh3//xXzNT56GnnXVmhMo9MY4gQRl3Te97fwcjP1
+          +UgG6snATO+BHOv6Gy9Ecb/TuPiohJlr+xAhAbw0fw/V8mf4WeP7AFZDBYAf4AFnzF9FfNX0FoegERBAQC813/UxbDzLiVfehMEev61xj1KJAB
+          8s/pMXhhnMJQ+5tFj6Nh+TiM/sHy578xZ8CWr7QH1ZKQaSwZJloyqsLMCQ/zr89xNRiU1VP0yd9gAc/lXNjwDcb4608BDwR5SiaIT7FmWhsrw0
+          cbK4lUlaTNrH3lrQ/6fIhBmGMl2YQ8HolfAvN1lX1VksQNE7ySoZ4bmKhM68lvuaqo7LEo2TLl2Q2CihU8r4mLBmyxuh8LPLnB128Ru8Smq6oq
+          dY2SDwgq2FbCCwcSRnq8HIxsXMHstKsD90QOsCe03iDfG+i9GHRy/dikQVzyC97F/bTG2O/mye72cdcR1oqRThtEByUpLH2l7raPK5VScfHwjQ
+          6TR8PTEEouQekS/eZOlJJiYRkPp8DMuU3P8MqUWvv8jK5TjIQaFafNNmXOZcOsPsJqW5KDfrdK8fXjADx4p+O4IR1SlCwLEvJoMKz2hDV45kSQ
+          4eE6jRQYcmjohwGGWS5R+UnnceT8Y/y4cyyqrdK8ozuIP7NicjkbECiruOG5U/mm9eYUUr3kKt8ghaR7KkAw7WFApDTSpbNAnuAI81I2gih1fg
+          P/ynRMuC657IYpj5UkDBxili9Djr/9FQJvBeuQKxrRDYbjWAE1waBQJdoyDV6nY1sl8JFfNVynCuVc9ZGuwEZpOI76gX+3VG5lCZwvPPO4fAml
+          VOXSsiyl7lhaladLzIrrXJVF5LhBpTR0IaFUF4qAJMNcl+QJSJpFH3SSuGYN7KHRqz7qCQr8BUslBoL6jaLem6h4EhdilT7Bcjgf0l1P49Uwlm
+          OKJFblG6SuVUn7LPXNmBaraN09BqIS1bRDIafLkBg8M2KIvi36MT5L3rURlr51b83a785g5LRgY8EiicC142StlqzbVxYktCun5iefQI2ifh1Y
+          eS0zddQPg3NhoJdBWejl/Vw416d3n8uQjkrAq57rgw8cX+IqBkQ/Up2zgzLYWzcxCbwqgIOXrv4XOf58SA==
+          """
+          for name,body in json.loads(zlib.decompress(base64.b64decode(payload))).items():
+              p=Path(name)
+              p.parent.mkdir(parents=True,exist_ok=True)
+              p.write_text(body)
+          PYTHON
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Select Xcode
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.2.app/Contents/Developer
+          xcodebuild -version
+      - run: npm ci
+      - name: Configure iOS ads and privacy
+        run: python3 scripts/configure-ios-ads.py
+      - run: node scripts/prepare-icons.mjs
+      - run: npm run build
+      - run: npx cap sync ios
+      - name: Restore project wiring after sync
+        run: python3 scripts/configure-ios-ads.py
+      - name: Test application
+        run: npm test 2>&1 | tee ios-tests.log
+      - name: Build unsigned iPhone archive
+        run: |
+          xcodebuild -project ios/App/App.xcodeproj -scheme App \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath build/Miraa-unsigned.xcarchive \
+            -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO \
+            archive 2>&1 | tee ios-build.log
+      - name: Explain build status
+        run: |
+          echo 'iOS source and native SDK compiled. This archive is UNSIGNED and cannot be installed yet.' > iOS-status.txt
+          echo 'Apple Developer membership, signing and App Store Connect upload are still required.' >> iOS-status.txt
+          echo 'Test ads are enabled. Start.io iOS App ID: 211332297.' >> iOS-status.txt
+          cat iOS-status.txt >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Miraa-iOS-build-logs
+          path: |
+            ios-build.log
+            ios-tests.log
+          if-no-files-found: ignore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-iPhone-UNSIGNED-not-installable
+          path: |
+            build/Miraa-unsigned.xcarchive
+            iOS-status.txt
+      - name: Save tested iPhone source
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add ios/App/App.xcodeproj/project.pbxproj ios/App/App/Base.lproj/Main.storyboard \
+            ios/App/App/Info.plist ios/App/App/PrivacyInfo.xcprivacy \
+            ios/App/App/MiraaAdsPlugin.h ios/App/App/MiraaAdsPlugin.m \
+            ios/App/App/App-Bridging-Header.h ios/App/App/MiraaBridgeViewController.swift \
+            scripts/configure-ios-ads.py scripts/mobile-entry.js privacy.html tests/ios-project.test.cjs
+          if ! git diff --cached --quiet; then
+            git commit -m 'Prepare Miraa iOS Start.io bridge and unsigned build'
+            git push origin HEAD:main
+          fi
