@@ -102,7 +102,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
   const result=await fetch(`https://${host}/${encodeURIComponent(env.BUNNY_STORAGE_ZONE)}/${path}`,{method:'PUT',headers:{AccessKey:env.BUNNY_STORAGE_KEY,'Content-Type':type},body:bytes});
   if(!result.ok)return reply({error:'تعذر حفظ الملف لدى الاستضافة'},502);
   return reply({url:`https://${cdn}/${path}`});
- }catch{return reply({error:'تعذّر الاتصال بالاستضافة؛ لم يتم نشر المنشور'},502);}
+ }catch(error){console.error('gateway-error',error.name,error.message);return reply({error:'تعذّر الاتصال بالاستضافة؛ لم يتم نشر المنشور'},502);}
 }};
 
 function communityRequest(env,data){const name=data.scope==='daily'?'daily:'+new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Tripoli',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()):data.scope;return env.COMMUNITY.get(env.COMMUNITY.idFromName(name)).fetch('https://community/internal',{method:'POST',body:JSON.stringify(data)});}
