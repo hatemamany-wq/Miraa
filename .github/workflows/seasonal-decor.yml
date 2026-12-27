@@ -1,0 +1,87 @@
+name: Seasonal decorations for Miraa
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/seasonal-decor.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-import
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Add seasonal ornaments
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import base64, zlib
+          payload = """
+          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
+          GML/+uFbhH8nAbdW9CZnYNnHx7O/ABaCbs4=
+          """
+          css = zlib.decompress(base64.b64decode(payload)).decode()
+          for name in ['index.html','admin-app/index.html']:
+              p = Path(name)
+              s = p.read_text()
+              if 'seasonal-ornaments-v1' not in s:
+                  assert s.count('</style>') == 1
+                  s = s.replace('</style>',css+'\n</style>')
+              p.write_text(s)
+          p = Path('admin-app/themes.js')
+          s = p.read_text()
+          if "dataset.theme=select.value" not in s:
+              assert 'function preview(){const' in s
+              s = s.replace('function preview(){const',"function preview(){section.querySelector('#themePreview').dataset.theme=select.value;const")
+          p.write_text(s)
+          for name in ['index.html','admin-app/index.html','admin-app/themes.js']:
+              (Path('public')/name).write_bytes(Path(name).read_bytes())
+          PYTHON
+      - name: Save decorations
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html admin-app/index.html admin-app/themes.js public/index.html public/admin-app/index.html public/admin-app/themes.js
+          if ! git diff --cached --quiet; then
+            git commit -m 'Add lantern, Christmas tree and Eid sheep ornaments'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
