@@ -1,4 +1,4 @@
-import {openVideoShare,linkedVideo} from './video-share.js?v=direct1';
+import {openVideoShare,linkedVideo} from './video-share.js?v=brand1';
 import {setAdPlacement} from './ad-policy.js?v=ads1';
 import {mountVideoFeed} from './video-feed.js?v=share2';
 import {publicationFields} from './publication-policy.js';

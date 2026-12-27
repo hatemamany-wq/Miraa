@@ -1,3 +1,4 @@
+import {createBrandAudio,brandVideoFile} from './video-brand.js?v=brand1';
 const MAX=64*1024*1024;
 export function videoLink(id,base=window.MIRAA_PUBLIC_URL||location.href){let u;try{u=new URL(base);if(!['https:','http:'].includes(u.protocol))throw Error();}catch{u=new URL('https://hatemamany-wq.github.io/Miraa/');}u.search='';u.hash='video='+encodeURIComponent(id);return u.href;}
 export function linkedVideo(hash=location.hash){try{return new URLSearchParams(hash.replace(/^#/, '')).get('video');}catch{return null;}}
@@ -69,13 +70,34 @@ export function openVideoShare(video,{user,logo}){
  const buttons=document.createElement('div');buttons.className='actions';dialog.append(buttons);
  const button=text=>{const b=document.createElement('button');b.className='btn';b.textContent=text;buttons.append(b);return b;};
  const prepare=button('تجهيز الفيديو للمشاركة'),share=button('مشاركة الفيديو بالشعار'),save=button('حفظ الفيديو'),copy=button('نسخ رابط الفيديو'),close=button('إغلاق');share.disabled=save.disabled=true;
+ const brand=button('تثبيت الشعار واسم صاحب العمل');brand.disabled=true;
  const input=document.createElement('input');input.className='field';input.readOnly=true;input.value=videoLink(video.id);input.setAttribute('aria-label','رابط الفيديو');dialog.append(input);
  let file=null,url=null,controller=null,revision=0;
  dialog.addEventListener('close',()=>{revision++;controller?.abort();preview.pause();preview.removeAttribute('src');preview.load();if(url)URL.revokeObjectURL(url);dialog.remove();window.MIRAA_SHARE_OPEN=false;window.dispatchEvent(new Event('miraa:share-visibility'));},{once:true});close.onclick=()=>dialog.close();
- prepare.onclick=async()=>{const version=++revision;controller?.abort();controller=new AbortController();prepare.disabled=true;share.disabled=save.disabled=true;status.textContent='جارٍ تجهيز ملف الفيديو المعالج…';
-  try{const next=await prepareVideoFile(video,user,controller.signal,n=>{status.textContent=`جارٍ تجهيز الفيديو: ${(n/1048576).toFixed(1)} ميجابايت`;});if(version!==revision||!dialog.open)return;file=next;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);preview.src=url;preview.hidden=false;share.disabled=save.disabled=false;status.textContent='الفيديو جاهز. معاينته هنا هي نفس الملف الذي سيُرسل.';}
+ prepare.onclick=async()=>{const version=++revision;controller?.abort();controller=new AbortController();prepare.disabled=true;brand.disabled=true;share.disabled=save.disabled=true;status.textContent='جارٍ تجهيز ملف الفيديو المعالج…';
+  try{const next=await prepareVideoFile(video,user,controller.signal,n=>{status.textContent=`جارٍ تجهيز الفيديو: ${(n/1048576).toFixed(1)} ميجابايت`;});if(version!==revision||!dialog.open)return;file=next;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);preview.src=url;preview.hidden=false;brand.disabled=false;status.textContent='تم تحميل الفيديو. اضغط تثبيت الشعار واسم صاحب العمل؛ يستغرق التجهيز تقريبًا مدة المقطع.';}
   catch(error){if(error.name!=='AbortError'&&version===revision)status.textContent=error.message;}
   finally{if(version===revision)prepare.disabled=false;}
+ };
+
+ brand.onclick=async()=>{
+  if(!file)return;const version=++revision;let audio=null;
+  prepare.disabled=brand.disabled=share.disabled=save.disabled=true;preview.pause();
+  try{
+   audio=createBrandAudio();
+   const next=await brandVideoFile(file,{
+    author:video.author,logo,audio,signal:controller.signal,
+    onProgress:n=>{status.textContent=`تثبيت الشعار والاسم: ${n}% — أبقِ الصفحة مفتوحة`;}
+   });
+   if(version!==revision||!dialog.open)return;
+   file=next;if(url)URL.revokeObjectURL(url);url=URL.createObjectURL(file);preview.src=url;preview.hidden=false;
+   share.disabled=save.disabled=false;
+   status.textContent='جاهز: الشعار واسم صاحب العمل داخل ملف الفيديو نفسه. راجع المعاينة ثم شاركه.';
+  }catch(error){if(error.name!=='AbortError'&&version===revision)status.textContent=error.message;}
+  finally{
+   if(audio&&audio.state!=='closed')await audio.close().catch(()=>{});
+   if(version===revision){prepare.disabled=false;brand.disabled=!share.disabled;}
+  }
  };
  const download=()=>{const a=document.createElement('a');a.href=url;a.download='miraa-video.mp4';a.click();status.textContent='تم طلب حفظ الفيديو. أرفقه في المنشور من الصور أو الملفات.';};
  share.onclick=async()=>{if(!file)return;preview.pause();try{if(window.MIRAA_SHARE_FILE)await window.MIRAA_SHARE_FILE(file,{});else if(navigator.canShare?.({files:[file]})&&navigator.share)await navigator.share({files:[file]});else download();}catch(error){if(error.name!=='AbortError')status.textContent='تعذرت المشاركة المباشرة؛ استخدم حفظ الفيديو وأرفقه في المنشور.';}};
