@@ -16,18 +16,23 @@ export function ref(s,name){return {name}}export async function getDownloadURL()
 const server=http.createServer((req,res)=>{const u=req.url.split('?')[0],file=path.resolve(root,'.'+(u==='/'?'/index.html':u));if(!file.startsWith(root+path.sep)||!fs.existsSync(file)){res.writeHead(404);res.end();return;}res.setHeader('Content-Type',/\.(m?js)$/.test(file)?'text/javascript':file.endsWith('.html')?'text/html; charset=utf-8':file.endsWith('.css')?'text/css':'application/octet-stream');res.end(fs.readFileSync(file));});
 (async()=>{await new Promise(r=>server.listen(0,'127.0.0.1',r));const browser=await chromium.launch({headless:true,executablePath:process.env.CHROMIUM_PATH||'/tmp/chromium',args:['--no-sandbox']});try{
  const page=await browser.newPage({viewport:{width:390,height:844}}),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.dismiss());
+ await page.route('https://miraa-media-gateway.hatemamany.workers.dev/community/state',r=>r.fulfill({contentType:'application/json',body:JSON.stringify({day:'2026-12-27',leaders:[{displayName:'الملك',points:100},{displayName:'الوزير',points:90},{displayName:'الفارس',points:80}],tournaments:[],games:[],seasons:[],entries:[],honours:[]})}));
  await page.route('https://www.gstatic.com/firebasejs/**',r=>r.fulfill({contentType:'text/javascript',body:fake}));await page.route('**/firebase-config.js',r=>r.fulfill({contentType:'text/javascript',body:'window.MIRAA_FIREBASE_CONFIG={apiKey:"test"};'}));
  await page.goto('http://127.0.0.1:'+server.address().port);await page.waitForSelector('[data-go="home"]');
  assert.equal(await page.locator('#tabs button').count(),6);
- assert.deepEqual(await page.locator('#tabs button').allTextContents(),['▶الفيديوهات','🎙الصوتيات','⌂القصص','🏆المسابقات','✦قريبًا','👤حسابي']);
+ assert.deepEqual(await page.locator('#tabs button').allTextContents(),['▶الفيديوهات','🎙الصوتيات','⌂القصص','🏆المسابقات','✦المزيد','👤حسابي']);
  assert.equal(await page.locator('[data-go="videos"]').getAttribute('class').then(x=>x.includes('on')),true);
  assert.equal(await page.locator('input[type="search"]').count(),0);
  await page.click('[data-go="home"]');assert.equal(await page.locator('#storySearch,#storyOrder').count(),0);assert.match(await page.locator('#storyResults').innerText(),/قصة قصيرة منشورة/);
  for(const type of ['novel','children','short']){await page.click('[data-action="tab:'+type+'"]');assert.equal(await page.locator('.write-in-section').count(),1);}
- await page.click('[data-go="extras"]');assert.equal(await page.locator('#app button:disabled').count(),3);assert.equal(await page.locator('#app [data-action="offer"]').count(),0);
+ assert.equal(await page.locator('.news-ticker-track').evaluate(e=>getComputedStyle(e).animationName),'miraa-news-scroll');
+ await page.click('[data-go="extras"]');assert.equal(await page.locator('.more-tile').count(),4);
+ for(const id of ['generate','chat','market']){await page.click('[data-action="more:'+id+'"]');assert.match(await page.locator('#app').innerText(),/مغلق مؤقتًا/);await page.click('#back');assert.equal(await page.locator('.more-tile').count(),4);}
+ await page.click('[data-action="more:games"]');await page.waitForFunction(()=>document.querySelector('.podium .rank-1 b')?.textContent==='الملك');const places=await page.locator('.podium-place').evaluateAll(es=>es.map(e=>({rank:e.className,x:e.getBoundingClientRect().x})));assert.ok(places[0].x>places[1].x&&places[1].x>places[2].x);assert.equal(await page.locator('[data-chess-square]').count(),64);await page.click('[data-chess-square="e2"]');await page.click('[data-chess-square="e4"]');assert.match(await page.locator('#app').innerText(),/e4/);assert.match(await page.locator('[data-chess-square="e4"]').getAttribute('aria-label'),/أبيض p/);await page.click('#back');assert.equal(await page.locator('.more-tile').count(),4);
+assert.equal(await page.locator('#app [data-action="offer"]').count(),0);
  await page.click('[data-go="account"]');await page.evaluate(()=>window.testAuth({uid:'member',displayName:'عضو',email:'test@example.invalid'}));await page.waitForSelector('#accountMessages');
  assert.match(await page.locator('#app').innerText(),/المكافآت متوقفة مؤقتًا/);assert.equal(await page.locator('#app').innerText().then(t=>t.includes('فيديوي الخاص')||t.includes('مشاركاتك المعلقة')),false);
  const counters=await page.locator('#app h3').allTextContents();assert.ok(counters.indexOf('عدادات نشاطي')>=0);assert.equal(await page.locator('#tabs').evaluate(x=>x.scrollWidth<=x.clientWidth),true);
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>window.calls.length),0);
- console.log('PASS: six tabs, video landing, inline writing, no search/order, closed extras, account messages below counters, no works gallery, no Functions calls, 390px layout');
+ console.log('PASS: six tabs, video landing, inline writing, no search/order, four More pages and working chess, account messages below counters, no works gallery, no Functions calls, 390px layout');
  }finally{await browser.close();server.close();}})().catch(e=>{console.error(e);process.exitCode=1;server.close();});

@@ -1,3 +1,5 @@
+import {CommunityEngine} from './community-engine.mjs';
+export {CommunityEngine};
 // Secrets belong in Cloudflare bindings, never in the public app.
 const MAX=30*1024*1024;
 const response=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json',...headers}});
@@ -21,16 +23,22 @@ export class UploadBudget {
   });
  }
 }
-export default {async fetch(request,env){
+export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess','competition'].map(scope=>communityRequest(env,{scope,action:'tick'}))));},async fetch(request,env){
+ if(request.method==='GET'&&new URL(request.url).pathname==='/health'){const required=['FIREBASE_PROJECT_ID','FIREBASE_WEB_API_KEY','BUNNY_LIBRARY_ID','ALLOWED_ORIGINS','UPLOADER_UIDS','BUNNY_STORAGE_ZONE','BUNNY_STORAGE_HOST','BUNNY_CDN_HOST','BUNNY_STORAGE_KEY','BUNNY_STREAM_KEY','UPLOAD_BUDGET','COMMUNITY'];const ready=required.every(key=>!!env[key]);return response({service:'miraa-media-gateway',ready},ready?200:503,{'Cache-Control':'no-store'});}
  const origin=request.headers.get('Origin')||'',allowed=(env.ALLOWED_ORIGINS||'').split(',').map(x=>x.trim()).filter(Boolean);
  if(!allowed.includes(origin))return response({error:'origin'},403);
- const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization,Content-Type,X-File-Name','Access-Control-Allow-Methods':'POST,OPTIONS'};
+ const cors={'Access-Control-Allow-Origin':origin,'Vary':'Origin','Access-Control-Allow-Headers':'Authorization,Content-Type,X-File-Name','Access-Control-Allow-Methods':'GET,POST,OPTIONS'};
  if(request.method==='OPTIONS')return new Response(null,{status:204,headers:cors});
  const reply=(data,status=200)=>response(data,status,cors);
+ const path=new URL(request.url).pathname;
+ if(path==='/community/state'&&request.method==='GET'){
+  if(!env.COMMUNITY)return reply({error:'خادم المجتمع لم يُنشر بعد'},503);
+  const state={};for(const scope of ['daily','chess','competition']){const r=await communityRequest(env,{scope,action:'state'});if(!r.ok)return reply(await r.json(),r.status);Object.assign(state,await r.json());}return reply(state);
+ }
  if(request.method!=='POST')return reply({error:'method'},405);
  const kind=new URL(request.url).pathname.match(/^\/upload\/(videos|audios|images)$/)?.[1];
  const type=(request.headers.get('Content-Type')||'').split(';')[0].toLowerCase();
- if(!acceptedType(kind,type))return reply({error:'نوع الملف غير مدعوم'},415);
+ if(path!=='/community'&&!acceptedType(kind,type))return reply({error:'نوع الملف غير مدعوم'},415);
  const token=request.headers.get('Authorization')?.match(/^Bearer (\S+)$/)?.[1];
  if(!token)return reply({error:'سجّل الدخول أولًا'},401);
  if(!env.FIREBASE_WEB_API_KEY||!env.FIREBASE_PROJECT_ID||!env.UPLOAD_BUDGET)return reply({error:'إعداد الاستضافة غير مكتمل'},503);
@@ -42,10 +50,35 @@ export default {async fetch(request,env){
   const uid=account.localId;
   const profileResponse=await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/memberProfiles/${encodeURIComponent(uid)}`,{headers:{Authorization:`Bearer ${token}`}});
   const fields=(await profileResponse.json()).fields||{};
-  if(!profileResponse.ok||fields.status?.stringValue!=='active'||fields.termsVersion?.stringValue!=='2026-11-08-v2-16plus'||!['writer','influencer'].includes(fields.memberType?.stringValue))return reply({error:'الرفع متاح للكاتب أو المؤثر ذي العضوية النشطة'},403);
+  if(!profileResponse.ok||fields.status?.stringValue!=='active'||fields.termsVersion?.stringValue!=='2026-11-08-v2-16plus'||!['reader','writer','influencer'].includes(fields.memberType?.stringValue))return reply({error:'الرفع متاح للكاتب أو المؤثر ذي العضوية النشطة'},403);
+  if(path==='/community'){
+   if(!env.COMMUNITY)return reply({error:'خادم المجتمع لم يُنشر بعد'},503);
+   let data;try{data=JSON.parse(new TextDecoder().decode(await boundedBody(request.body,4096)));}catch{return reply({error:'طلب غير صالح'},400);}
+   const daily=['startDailyGame','flipDailyCard'],chess=['enterChessTournament','checkInChessGame','moveChessPiece','resignChessGame'],competition=['enterCompetition','voteCompetition','reviewCompetitionEntry','privateCompetitionState'],reports=['reportConversation','readConversationEvidence'];
+   const scope=daily.includes(data.action)?'daily':chess.includes(data.action)?'chess':competition.includes(data.action)?'competition':reports.includes(data.action)?'reports':null;
+   if(!scope)return reply({error:'الإجراء غير متاح'},400);
+   let owner=false;if(['reviewCompetitionEntry','privateCompetitionState','readConversationEvidence'].includes(data.action)){
+    const r=await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/admins/${encodeURIComponent(uid)}`,{headers:{Authorization:`Bearer ${token}`}}),a=(await r.json()).fields||{};
+    owner=r.ok&&a.enabled?.booleanValue===true&&a.role?.stringValue==='owner';
+    if(['reviewCompetitionEntry','readConversationEvidence'].includes(data.action)&&!owner)return reply({error:'للإدارة المالكة فقط'},403);
+   }
+   if(data.action==='reportConversation'){
+    const payload=data.payload||{},id=payload.conversationId,reason=String(payload.reason||'').trim();if(typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,180}$/.test(id)||!reason||reason.length>2000)return reply({error:'راجع المحادثة وسبب البلاغ'},400);
+    const quota=await communityRequest(env,{scope:'reports',action:'reserveEvidence',actor:{uid}});if(!quota.ok)return reply(await quota.json(),quota.status);
+    const cutoff=Date.now(),base=`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/conversations/${id}`,headers={Authorization:`Bearer ${token}`};
+    const c=await fetch(base,{headers}),conversation=await c.json();if(!c.ok||!(conversation.fields?.members?.arrayValue?.values||[]).some(v=>v.stringValue===uid))return reply({error:'هذه المحادثة ليست لك'},403);
+    const messages=[];let pageToken='',size=JSON.stringify(conversation).length;
+    do{const r=await fetch(base+'/messages?pageSize=100'+(pageToken?'&pageToken='+encodeURIComponent(pageToken):''),{headers});if(!r.ok)return reply({error:'تعذّر حفظ دليل المحادثة؛ أعد المحاولة'},502);const page=await r.json();for(const d of page.documents||[]){if(Date.parse(d.fields?.createdAt?.timestampValue||'')<=cutoff){messages.push(d);size+=JSON.stringify(d).length;}}if(size>5000000||messages.length>5000)return reply({error:'المحادثة طويلة؛ تواصل مع الدعم لحفظ البلاغ'},413);pageToken=page.nextPageToken||'';}while(pageToken);
+    const r=await communityRequest(env,{scope:'reports',action:'recordEvidence',actor:{uid},payload:{conversationId:id,reason,cutoff,conversation,messages}});return reply(await r.json(),r.status);
+   }
+   if(data.action==='readConversationEvidence')data.action='readEvidence';
+   const r=await communityRequest(env,{scope,action:data.action==='privateCompetitionState'?'state':data.action,payload:data.payload||{},actor:{uid,displayName:account.displayName||'عضو مرآة',photoURL:/^https:\/\//.test(account.photoUrl||'')?account.photoUrl:'',owner},token});
+   return reply(await r.json(),r.status);
+  }
+  if(kind!=='images'&&!['writer','influencer'].includes(fields.memberType?.stringValue))return reply({error:'الرفع للكاتب أو المؤثر فقط'},403);
   // Until the owner explicitly opens member uploads, only listed members can upload.
   const uploaders=(env.UPLOADER_UIDS||'').split(',').map(x=>x.trim());
-  if(!uploaders.includes(uid))return reply({error:'رفع الوسائط للأعضاء لم يُفتح بعد؛ يجري اختبار الاستضافة'},403);
+  if(env.MEMBER_UPLOADS_OPEN!=='true'&&!uploaders.includes(uid))return reply({error:'رفع الوسائط للأعضاء لم يُفتح بعد؛ يجري اختبار الاستضافة'},403);
   if(kind==='videos'&&(!env.BUNNY_STREAM_KEY||!env.BUNNY_LIBRARY_ID))return reply({error:'مكتبة الفيديو غير مربوطة بعد'},503);
   if(kind!=='videos'&&(!env.BUNNY_STORAGE_KEY||!env.BUNNY_STORAGE_ZONE||!env.BUNNY_STORAGE_HOST||!env.BUNNY_CDN_HOST))return reply({error:'تخزين الصور والصوت لم يُربط بعد'},503);
   const declared=Number(request.headers.get('Content-Length'));
@@ -71,3 +104,5 @@ export default {async fetch(request,env){
   return reply({url:`https://${cdn}/${path}`});
  }catch{return reply({error:'تعذّر الاتصال بالاستضافة؛ لم يتم نشر المنشور'},502);}
 }};
+
+function communityRequest(env,data){const name=data.scope==='daily'?'daily:'+new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Tripoli',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()):data.scope;return env.COMMUNITY.get(env.COMMUNITY.idFromName(name)).fetch('https://community/internal',{method:'POST',body:JSON.stringify(data)});}

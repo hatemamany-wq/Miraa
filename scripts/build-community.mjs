@@ -1,0 +1,2 @@
+import {build} from 'esbuild';
+await build({entryPoints:['worker/community-source.mjs'],outfile:'worker/community-engine.mjs',bundle:true,format:'esm',platform:'node',target:'es2022',alias:{'chess.js':'./vendor/chess.js'},banner:{js:"import * as nodeCrypto from 'node:crypto'; const require = name => {if(name==='node:crypto')return nodeCrypto;throw Error('Unsupported module '+name);};"},minify:false});

@@ -13,6 +13,7 @@ export async function launchCall(fire,user,name,p={}) {
   if(!p.accepted||!p.age16Confirmed||p.termsVersion!==TERMS_VERSION||!['reader','writer','influencer'].includes(p.memberType))throw Error('أكمل الموافقة ونوع العضوية');
   await setDoc(location,{memberType:p.memberType,status:'active',termsVersion:TERMS_VERSION,age16Confirmed:true,createdAt:serverTimestamp()});return;
  }
+ if(name==='deleteOwnAccount'){if(p.confirm!==true)throw Error('أكّد طلب الحذف');const ref=doc(fire,'deletionRequests',uid),old=await getDoc(ref);if(!old.exists())await setDoc(ref,{memberId:uid,email:user.email||'',status:'pending',createdAt:serverTimestamp()});return {requested:true};}
  if(name==='setMessagePreferences')return setDoc(doc(fire,'messagePreferences',uid),{receive:p.receive===true});
  if(name==='requestConversation'){
   const to=String(p.to||'').trim(),body=String(p.body||'').trim();
