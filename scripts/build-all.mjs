@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 execFileSync(process.execPath,['scripts/build-community.mjs'],{stdio:'inherit'});
 // Root source files are authoritative. All deployment copies are generated here.
 execFileSync(process.execPath,['scripts/build-mobile.mjs'],{stdio:'inherit'});
-const webFiles=['index.html','app.js','community-gateway.js','launch-config.js','feed-order.js','launch-community.js','launch-activity.js','media-gateway.js','age-policy.js','community-ui.js','firebase-config.js','manifest.webmanifest','media-utils.js','reading-tracker.js','reward-metrics.mjs','story-share.js','competitions-ui.js','chess-ui.js','daily-games-ui.js','live-chess-ui.js','competition-calendar.mjs','support.html','privacy.html','delete-account.html'];
+const webFiles=['index.html','app.js','community-gateway.js','launch-config.js','feed-order.js','launch-community.js','launch-activity.js','media-gateway.js','age-policy.js','publication-policy.js','community-ui.js','firebase-config.js','manifest.webmanifest','media-utils.js','reading-tracker.js','reward-metrics.mjs','story-share.js','competitions-ui.js','chess-ui.js','daily-games-ui.js','live-chess-ui.js','competition-calendar.mjs','support.html','privacy.html','delete-account.html'];
 await mkdir('public',{recursive:true});
 for(const f of webFiles)await cp(f,`public/${f}`);
 for(const f of ['assets','vendor'])await cp(f,`public/${f}`,{recursive:true});
@@ -11,4 +11,5 @@ await cp('competition-calendar.mjs','functions/competition-calendar.mjs');await 
 for(const dir of ['android/app/src/main/assets/public','ios/App/App/public']){
  await rm(dir,{recursive:true,force:true});await mkdir(dir,{recursive:true});await cp('native-web',dir,{recursive:true});
 }
+await cp('admin-app','public/admin-app',{recursive:true});
 console.log('Updated web, Android and iOS from the same source.');
