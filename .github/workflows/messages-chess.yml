@@ -1,0 +1,231 @@
+name: Miraa messages and chess fix
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/messages-chess.yml
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: miraa-sharing-fix
+  cancel-in-progress: false
+
+jobs:
+  sharing:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.save.outputs.revision }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Fix messages and computer chess
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re
+
+          p=Path('app.js')
+          s=p.read_text()
+          s=s.replace('رسالة التعارف أو التفاوض','اكتب رسالتك')
+          s=s.replace(
+              'معرّف العضو أو استخدم زر مراسلة بجوار عمله',
+              'الصق كود العضو هنا أو استخدم زر مراسلة بجوار عمله'
+          )
+          old='<p class="mini">معرّفك للمراسلة: ${safe(user.uid)}</p>'
+          new='''<label for="myMessageCode">كود المراسلة الخاص بك</label><input id="myMessageCode" class="field" dir="ltr" readonly value="${safe(user.uid)}" aria-label="كود المراسلة الخاص بك">${btn("نسخ معرّفي","copyMyMessageCode",true)}<p class="mini">انسخ الكود وأرسله لمن تريد مراسلته داخل مرآة.</p>'''
+          if old in s:
+              s=s.replace(old,new)
+          else:
+              assert 'id="myMessageCode"' in s, 'Account code location changed'
+
+          if 'async function copyMyMessageCode()' not in s:
+              assert 'const actions={' in s
+              s=s.replace('const actions={',r'''async function copyMyMessageCode(){
+           if(!user)return;
+           const code=user.uid;
+           try{
+            await navigator.clipboard.writeText(code);
+            say('تم نسخ كود المراسلة');
+            return;
+           }catch{}
+           const field=document.getElementById('myMessageCode');
+           if(!field)return;
+           field.focus();
+           field.select();
+           field.setSelectionRange(0,field.value.length);
+           let copied=false;
+           try{copied=document.execCommand('copy');}catch{}
+           say(copied?'تم نسخ كود المراسلة':'اضغط مطولًا على الكود المحدد ثم اختر نسخ');
+          }
+          const actions={copyMyMessageCode,''',1)
+
+          s=s.replace("'./chess-ui.js'","'./chess-ui.js?v=turn2'")
+          p.write_text(s)
+
+          p=Path('chess-ui.js')
+          s=p.read_text()
+          a=s.index('const score=')
+          b=s.index('function bestMove()',a)
+          s=s[:a]+r'''const score=()=>game.board().flatMap((row,r)=>row.map((p,c)=>{
+           if(!p)return 0;
+           const advance=p.color==='b'?r:7-r;
+           const center=7-Math.abs(3.5-r)-Math.abs(3.5-c);
+           const position=p.type==='p'?advance*8+center*2:['n','b'].includes(p.type)?center*10:(p.type==='k'?-center*3:0);
+           return (p.color==='b'?1:-1)*(values[p.type]+position);
+          })).reduce((a,b)=>a+b,0);
+          '''+s[b:]
+
+          a=s.index('export function chessAction(')
+          s=s[:a]+r'''export function chessAction(action,refresh){
+           if(action==='new'||action==='mode'){
+            generation++;
+            thinking=false;
+            game.reset();
+            selected=null;
+            lastMessage='';
+            if(action==='mode')computer=!computer;
+            refresh();
+            return;
+           }
+           if(thinking||(computer&&game.turn()==='b'))return;
+           if(action==='undo'){
+            game.undo();
+            if(computer&&game.turn()==='b')game.undo();
+            selected=null;
+            refresh();
+            return;
+           }
+           if(!/^[a-h][1-8]$/.test(action)||game.isGameOver())return;
+           if(selected){
+            let moved=false;
+            try{
+             game.move({from:selected,to:action,promotion:'q'});
+             moved=true;
+            }catch{
+             lastMessage='اختر نقلة قانونية؛ المربعات المحددة توضح النقلات المتاحة.';
+            }
+            if(moved){
+             selected=null;
+             lastMessage='';
+             if(computer&&!game.isGameOver()&&game.turn()==='b'){
+              thinking=true;
+              const epoch=generation;
+              setTimeout(()=>{
+               if(epoch!==generation||!computer||game.turn()!=='b')return;
+               try{
+                const m=bestMove();
+                if(m)game.move(m);
+               }catch{
+                const m=game.moves()[0];
+                if(m)game.move(m);
+                lastMessage='تم استخدام نقلة بديلة للكمبيوتر.';
+               }finally{
+                thinking=false;
+                refresh();
+               }
+              },120);
+             }
+             refresh();
+             return;
+            }
+           }
+           selected=game.get(action)?.color===game.turn()?action:null;
+           refresh();
+          }
+          '''
+          s=s.replace(
+              "${thinking?'disabled':''}",
+              "${thinking||(computer&&game.turn()==='b')?'disabled':''}"
+          )
+          p.write_text(s)
+
+          p=Path('index.html')
+          s=p.read_text()
+          s=re.sub(r'app\.js\?v=[^"\s<]+','app.js?v=messages-chess2',s)
+          p.write_text(s)
+          PYTHON
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: node --check app.js
+      - run: node --check chess-ui.js
+      - run: npm run build
+      - run: npm test
+
+      - name: Save changes
+        id: save
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add app.js chess-ui.js index.html public
+          if ! git diff --cached --quiet; then
+            git commit -m 'Improve messaging code copying and computer chess turns'
+            git push origin HEAD:main
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
+
+  android:
+    needs: sharing
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sharing.outputs.revision }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Use installed Android SDK
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          sdk=Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or '/usr/local/lib/android/sdk')
+          assert (sdk/'platforms/android-36/android.jar').is_file(), 'Android SDK 36 is missing'
+          Path('android/local.properties').write_text('sdk.dir='+str(sdk)+'\n')
+          PYTHON
+
+      - run: npm ci
+      - run: node scripts/prepare-icons.mjs
+      - run: npm run sync
+
+      - run: chmod +x gradlew
+        working-directory: android
+
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: android
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-Android-Messages-Chess
+          path: android/app/build/outputs/apk/debug/*.apk
