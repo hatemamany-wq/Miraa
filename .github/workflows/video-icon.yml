@@ -1,0 +1,102 @@
+name: Miraa icon above creator name
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/video-icon.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-sharing-fix
+  cancel-in-progress: false
+jobs:
+  sharing:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.save.outputs.revision }}
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Restore the icon above the creator name
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          p=Path('index.html');s=p.read_text()
+          css=r"""/* miraa-video-icon-above-name-v1 */
+          .video-feed .video-brand{display:flex;flex-direction:column;align-items:center;gap:4px;max-width:140px;padding:0;background:none;}
+          .video-feed .video-brand::before{content:none;display:none;}
+          .video-feed .video-brand img{display:block;width:36px;height:36px;object-fit:cover;border-radius:8px;flex-shrink:0;}
+          .video-feed .video-brand span{display:block;max-width:140px;font-size:12px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}
+          """
+          if 'miraa-video-icon-above-name-v1' not in s:
+              assert '</style>' in s
+              s=s.replace('</style>',css+'\n</style>',1)
+          p.write_text(s)
+          PYTHON
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Save icon layout
+        id: save
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add index.html public
+          if ! git diff --cached --quiet; then
+            git commit -m 'Restore Miraa icon above creator name'
+            git push origin HEAD:main
+          fi
+          echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
+  android:
+    needs: sharing
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.sharing.outputs.revision }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Use installed Android SDK
+        run: |
+          python3 - <<'PYTHON'
+          import os
+          from pathlib import Path
+          sdk=Path(os.environ.get('ANDROID_HOME') or os.environ.get('ANDROID_SDK_ROOT') or '/usr/local/lib/android/sdk')
+          assert (sdk/'platforms/android-36/android.jar').is_file(), 'Android SDK 36 is missing'
+          Path('android/local.properties').write_text('sdk.dir='+str(sdk)+'\n')
+          PYTHON
+      - run: npm ci
+      - run: node scripts/prepare-icons.mjs
+      - run: npm run sync
+      - run: chmod +x gradlew
+        working-directory: android
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-Android-Icon-Above-Name
+          path: android/app/build/outputs/apk/debug/*.apk
