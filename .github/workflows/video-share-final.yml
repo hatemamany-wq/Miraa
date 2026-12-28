@@ -1,0 +1,185 @@
+name: Miraa compact video sharing
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/video-share-final.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-sharing-fix
+  cancel-in-progress: false
+jobs:
+  sharing:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Install compact identity and one share action
+        run: |
+          python3 - <<'PYTHON'
+          from pathlib import Path
+          import re
+          Path('video-brand.js').write_text(r"""const LIMIT=64*1024*1024;
+          export function createBrandAudio(){
+           const Audio=window.AudioContext||window.webkitAudioContext;
+           if(!Audio||!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('المتصفح لا يدعم تجهيز الفيديو؛ حدّث المتصفح ثم أعد المحاولة.');
+           const audio=new Audio();audio.resume().catch(()=>{});return audio;
+          }
+          export function paintBrand(ctx,video,logo,author){
+           const w=ctx.canvas.width,h=ctx.canvas.height,s=Math.min(w/video.videoWidth,h/video.videoHeight),unit=Math.min(w,h)/480;
+           ctx.save();ctx.fillStyle='#090f1d';ctx.fillRect(0,0,w,h);
+           ctx.drawImage(video,(w-video.videoWidth*s)/2,(h-video.videoHeight*s)/2,video.videoWidth*s,video.videoHeight*s);
+           const x=w*.86,y=h*.14,max=Math.min(w*.36,160*unit);
+           ctx.direction='rtl';ctx.textAlign='right';ctx.textBaseline='top';ctx.lineJoin='round';
+           ctx.strokeStyle='rgba(0,0,0,.65)';ctx.lineWidth=2.5*unit;
+           ctx.shadowColor='rgba(0,0,0,.45)';ctx.shadowBlur=2*unit;ctx.shadowOffsetY=unit;
+           ctx.font=`bold ${22*unit}px sans-serif`;ctx.strokeText('مرآة',x,y);ctx.fillStyle='#72ded0';ctx.fillText('مرآة',x,y);
+           let name=String(author||'عضو مرآة').replace(/[\u0000-\u001f\u202a-\u202e\u2066-\u2069]/g,'').replace(/\s+/g,' ').trim().slice(0,80)||'عضو مرآة';
+           let size=13*unit;ctx.font=`bold ${size}px sans-serif`;
+           while(ctx.measureText(name).width>max&&size>11*unit){size-=unit;ctx.font=`bold ${size}px sans-serif`;}
+           const letters=Array.from(name);while(letters.length>1&&ctx.measureText(name).width>max){letters.pop();name=letters.join('')+'…';}
+           ctx.strokeText(name,x,y+29*unit);ctx.fillStyle='#fff';ctx.fillText(name,x,y+29*unit);ctx.restore();
+          }
+          export async function brandVideoFile(file,{author,logo,audio,signal,onProgress=()=>{}}){
+           let url,stream,recorder,timer,deadline,source,silent,video;
+           const cancelled=()=>{if(signal?.aborted)throw new DOMException('Cancelled','AbortError');};
+           const wait=(event,ready)=>new Promise((resolve,reject)=>{
+            const clean=()=>{clearTimeout(timeout);video.removeEventListener(event,ok);video.removeEventListener('error',bad);signal?.removeEventListener('abort',abort);};
+            const ok=()=>{clean();resolve();},bad=()=>{clean();reject(Error('تعذر قراءة ملف الفيديو'));},abort=()=>{clean();reject(new DOMException('Cancelled','AbortError'));};
+            const timeout=setTimeout(bad,20000);video.addEventListener(event,ok,{once:true});video.addEventListener('error',bad,{once:true});signal?.addEventListener('abort',abort,{once:true});
+            if(signal?.aborted)abort();else if(ready())ok();
+           });
+           try{
+            cancelled();
+            const type=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4'].find(t=>MediaRecorder.isTypeSupported(t));
+            if(!type)throw Error('تصدير MP4 غير مدعوم في هذا المتصفح.');
+            video=document.createElement('video');video.playsInline=true;video.muted=false;video.preload='auto';
+            video.style.cssText='position:fixed;left:0;bottom:0;width:1px;height:1px;opacity:.01;pointer-events:none';document.body.append(video);
+            url=URL.createObjectURL(file);video.src=url;
+            source=audio.createMediaElementSource(video);const destination=audio.createMediaStreamDestination();source.connect(destination);
+            silent=audio.createGain();silent.gain.value=0;source.connect(silent);silent.connect(audio.destination);
+            const primed=video.play();primed.catch(()=>{});
+            await Promise.all([wait('loadeddata',()=>video.readyState>=2),primed]);video.pause();cancelled();
+            if(!Number.isFinite(video.duration)||video.duration<=0||video.duration>185)throw Error('مدة الفيديو غير صالحة للتجهيز');
+            if(video.currentTime>0){const seeking=wait('seeked',()=>!video.seeking&&video.currentTime===0);video.currentTime=0;await seeking;}
+            const scale=Math.min(1,720/video.videoWidth,1280/video.videoHeight),canvas=document.createElement('canvas');
+            canvas.width=Math.max(2,Math.floor(video.videoWidth*scale/2)*2);canvas.height=Math.max(2,Math.floor(video.videoHeight*scale/2)*2);
+            const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)throw Error('تعذر تجهيز صورة الفيديو');
+            await audio.resume();if(audio.state!=='running')throw Error('اضغط مشاركة الفيديو مرة أخرى لتفعيل معالجة الصوت.');
+            paintBrand(ctx,video,null,author);stream=canvas.captureStream(25);for(const track of destination.stream.getAudioTracks())stream.addTrack(track);
+            recorder=new MediaRecorder(stream,{mimeType:type,videoBitsPerSecond:2200000,audioBitsPerSecond:128000});
+            const chunks=[];let bytes=0;
+            const result=new Promise((resolve,reject)=>{
+             let failed=false;
+             const finishError=error=>{if(failed)return;failed=true;reject(error);if(recorder.state!=='inactive')recorder.stop();};
+             const abort=()=>finishError(new DOMException('Cancelled','AbortError'));
+             signal?.addEventListener('abort',abort,{once:true});
+             recorder.ondataavailable=e=>{if(!failed&&e.data.size){bytes+=e.data.size;if(bytes>LIMIT)return finishError(Error('حجم الفيديو أكبر من حد المشاركة'));chunks.push(e.data);}};
+             recorder.onerror=()=>finishError(Error('تعذرت معالجة الفيديو؛ أبقِ الصفحة مفتوحة وأعد المحاولة.'));
+             recorder.onstop=()=>{signal?.removeEventListener('abort',abort);if(failed)return;if(!bytes)return reject(Error('تعذر إنشاء ملف الفيديو'));resolve(new File(chunks,'miraa-video.mp4',{type:'video/mp4'}));};
+             video.onended=()=>{paintBrand(ctx,video,null,author);if(recorder.state!=='inactive')recorder.stop();};
+             video.onerror=()=>finishError(Error('تعذر تشغيل الفيديو أثناء التجهيز'));
+             deadline=setTimeout(()=>finishError(Error('توقف التجهيز؛ أبقِ الصفحة مفتوحة وأعد المحاولة.')),video.duration*1000+30000);
+             timer=setInterval(()=>{paintBrand(ctx,video,null,author);onProgress(Math.min(99,Math.floor(video.currentTime/video.duration*100)));},40);
+             if(signal?.aborted){abort();return;}recorder.start(1000);video.play().catch(finishError);
+            });
+            const output=await result;cancelled();onProgress(100);return output;
+           }finally{
+            clearInterval(timer);clearTimeout(deadline);video?.pause();if(recorder&&recorder.state!=='inactive')recorder.stop();stream?.getTracks().forEach(t=>t.stop());source?.disconnect();silent?.disconnect();video?.remove();if(url)URL.revokeObjectURL(url);if(audio&&audio.state!=='closed')await audio.close().catch(()=>{});
+           }
+          }
+          """)
+          p=Path('video-share.js');s=p.read_text()
+          assert 'export async function prepareVideoFile(' in s
+          start=s.index('export function openVideoShare(')
+          modal=r"""export function openVideoShare(video,{user,logo}){
+           document.querySelector('#miraa-video-share')?.close();
+           window.MIRAA_SHARE_OPEN=true;window.dispatchEvent(new Event('miraa:share-visibility'));
+           document.querySelectorAll('audio').forEach(a=>a.pause());
+           const dialog=document.createElement('dialog');dialog.id='miraa-video-share';dialog.dir='rtl';dialog.style.cssText='width:min(620px,94vw);max-height:90dvh;overflow:auto;background:#0f1c35;color:white;border:1px solid #36516e;border-radius:18px;padding:20px';
+           const heading=document.createElement('h2');heading.textContent='مشاركة الفيديو';dialog.append(heading);
+           const title=document.createElement('p');title.textContent=`${video.title||'فيديو'} — ${video.author||'عضو مرآة'}`;dialog.append(title);
+           const preview=document.createElement('video');preview.controls=true;preview.playsInline=true;preview.preload='metadata';preview.setAttribute('controlsList','nodownload');preview.style.cssText='width:100%;max-height:50dvh;background:#000;border-radius:12px';preview.hidden=true;dialog.append(preview);
+           const status=document.createElement('p');status.setAttribute('role','status');status.setAttribute('aria-live','polite');dialog.append(status);
+           const actions=document.createElement('div');actions.className='actions';dialog.append(actions);
+           const share=document.createElement('button');share.className='btn';share.textContent='مشاركة الفيديو';share.disabled=true;actions.append(share);
+           const close=document.createElement('button');close.className='btn ghost';close.textContent='إغلاق';actions.append(close);
+           let raw=null,file=null,url=null,working=false;
+           const controller=new AbortController();
+           const active=()=>dialog.open&&!controller.signal.aborted;
+           dialog.addEventListener('close',()=>{controller.abort();preview.pause();preview.removeAttribute('src');preview.load();if(url)URL.revokeObjectURL(url);raw=file=null;dialog.remove();window.MIRAA_SHARE_OPEN=false;window.dispatchEvent(new Event('miraa:share-visibility'));},{once:true});close.onclick=()=>dialog.close();
+           const load=async()=>{
+            working=true;share.disabled=true;status.textContent='جارٍ تجهيز ملف المشاركة…';
+            try{
+             const next=await prepareVideoFile(video,user,controller.signal,n=>{if(active())status.textContent=`جارٍ تحميل ملف المشاركة: ${(n/1048576).toFixed(1)} ميجابايت`;});
+             if(!active())return;raw=next;status.textContent='اضغط مشاركة الفيديو لتثبيت علامة مرآة واسم صاحب العمل. أبقِ الصفحة مفتوحة أثناء التجهيز.';
+            }catch(error){if(active()&&error.name!=='AbortError')status.textContent=error.message;}
+            finally{working=false;if(active())share.disabled=false;}
+           };
+           share.onclick=async()=>{
+            if(working||!active())return;
+            if(file){
+             preview.pause();share.disabled=true;
+             try{
+              if(window.MIRAA_SHARE_FILE)await window.MIRAA_SHARE_FILE(file,{});
+              else if(navigator.share&&navigator.canShare?.({files:[file]}))await navigator.share({files:[file]});
+              else throw Error('هذا المتصفح لا يدعم مشاركة ملفات الفيديو. افتح مرآة في متصفح محدث يدعم مشاركة الملفات.');
+              if(active())status.textContent='تم إرسال الملف إلى خيارات المشاركة.';
+             }catch(error){if(active())status.textContent=error.name==='AbortError'?'الفيديو جاهز؛ يمكنك اختيار المشاركة مرة أخرى.':error.message;}
+             finally{if(active())share.disabled=false;}
+             return;
+            }
+            if(!raw){await load();return;}
+            working=true;share.disabled=true;let audio=null;
+            try{
+             audio=createBrandAudio();
+             const next=await brandVideoFile(raw,{author:video.author,logo,audio,signal:controller.signal,onProgress:n=>{if(active())status.textContent=`تجهيز علامة مرآة واسم صاحب العمل: ${n}% — أبقِ الصفحة مفتوحة`;}});
+             if(!active())return;file=next;raw=null;url=URL.createObjectURL(file);preview.src=url;preview.hidden=false;
+             status.textContent='الفيديو جاهز بالاسم وعلامة مرآة. اضغط مشاركة الفيديو لفتح التطبيقات.';
+            }catch(error){if(active()&&error.name!=='AbortError')status.textContent=error.message;}
+            finally{if(audio&&audio.state!=='closed')await audio.close().catch(()=>{});working=false;if(active())share.disabled=false;}
+           };
+           document.body.append(dialog);dialog.showModal();void load();
+          }
+          """
+          s=s[:start]+modal
+          s=re.sub(r"from '\./video-brand\.js(?:\?[^']*)?'","from './video-brand.js?v=brand2'",s)
+          p.write_text(s)
+          p=Path('app.js');s=p.read_text()
+          s=re.sub(r"from '\./video-share\.js(?:\?[^']*)?'","from './video-share.js?v=brand2'",s)
+          p.write_text(s)
+          p=Path('index.html');s=p.read_text()
+          s=re.sub(r'src="app\.js(?:\?[^"]*)?"','src="app.js?v=brand2"',s)
+          p.write_text(s)
+          PYTHON
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --check video-brand.js
+      - run: node --check video-share.js
+      - run: npm run build
+      - run: npm test
+      - name: Save verified video sharing
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add video-brand.js video-share.js app.js index.html public
+          if ! git diff --cached --quiet; then
+            git commit -m 'Compact transparent Miraa identity and a single video share action'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
