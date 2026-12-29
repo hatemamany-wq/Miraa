@@ -57,7 +57,8 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
   const uid=account.localId;
   const profileResponse=await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/memberProfiles/${encodeURIComponent(uid)}`,{headers:{Authorization:`Bearer ${token}`}});
   const fields=(await profileResponse.json()).fields||{};
-  if(!profileResponse.ok||fields.status?.stringValue!=='active'||fields.termsVersion?.stringValue!=='2026-11-08-v2-16plus'||!['reader','writer','influencer'].includes(fields.memberType?.stringValue))return reply({error:'الرفع متاح للكاتب أو المؤثر ذي العضوية النشطة'},403);
+  const activeMember=profileResponse.ok&&fields.status?.stringValue==='active'&&fields.termsVersion?.stringValue==='2026-11-08-v2-16plus'&&['reader','writer','influencer'].includes(fields.memberType?.stringValue);
+  if(!activeMember&&path!=='/community')return reply({error:'الرفع متاح للكاتب أو المؤثر ذي العضوية النشطة'},403);
   if(path==='/share/video'){
    const quota=await env.UPLOAD_BUDGET.get(env.UPLOAD_BUDGET.idFromName('video-shares')).fetch('https://budget/share',{method:'POST',body:JSON.stringify({uid})});
    if(!quota.ok)return reply({error:'طلبات مشاركة كثيرة؛ حاول لاحقًا'},429);
@@ -66,13 +67,14 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
   if(path==='/community'){
    if(!env.COMMUNITY)return reply({error:'خادم المجتمع لم يُنشر بعد'},503);
    let data;try{data=JSON.parse(new TextDecoder().decode(await boundedBody(request.body,4096)));}catch{return reply({error:'طلب غير صالح'},400);}
-   const daily=['startDailyGame','flipDailyCard'],chess=['enterChessTournament','checkInChessGame','moveChessPiece','resignChessGame'],competition=['enterCompetition','voteCompetition','reviewCompetitionEntry','privateCompetitionState'],reports=['reportConversation','readConversationEvidence'];
+   const daily=['startDailyGame','flipDailyCard'],chess=['enterChessTournament','checkInChessGame','moveChessPiece','resignChessGame'],competition=['enterCompetition','voteCompetition','reviewCompetitionEntry','privateCompetitionState'],reports=['reportConversation','readConversationEvidence','listConversationReports'];
    const scope=daily.includes(data.action)?'daily':chess.includes(data.action)?'chess':competition.includes(data.action)?'competition':reports.includes(data.action)?'reports':null;
    if(!scope)return reply({error:'الإجراء غير متاح'},400);
-   let owner=false;if(['reviewCompetitionEntry','privateCompetitionState','readConversationEvidence'].includes(data.action)){
+   if(!activeMember&&!['readConversationEvidence','listConversationReports'].includes(data.action))return reply({error:'العضوية غير نشطة'},403);
+   let owner=false;if(['reviewCompetitionEntry','privateCompetitionState','readConversationEvidence','listConversationReports'].includes(data.action)){
     const r=await fetch(`https://firestore.googleapis.com/v1/projects/${env.FIREBASE_PROJECT_ID}/databases/(default)/documents/admins/${encodeURIComponent(uid)}`,{headers:{Authorization:`Bearer ${token}`}}),a=(await r.json()).fields||{};
     owner=r.ok&&a.enabled?.booleanValue===true&&a.role?.stringValue==='owner';
-    if(['reviewCompetitionEntry','readConversationEvidence'].includes(data.action)&&!owner)return reply({error:'للإدارة المالكة فقط'},403);
+    if(['reviewCompetitionEntry','readConversationEvidence','listConversationReports'].includes(data.action)&&!owner)return reply({error:'للإدارة المالكة فقط'},403);
    }
    if(data.action==='reportConversation'){
     const payload=data.payload||{},id=payload.conversationId,reason=String(payload.reason||'').trim();if(typeof id!=='string'||!/^[-_a-zA-Z0-9]{1,180}$/.test(id)||!reason||reason.length>2000)return reply({error:'راجع المحادثة وسبب البلاغ'},400);
@@ -84,6 +86,7 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
     const r=await communityRequest(env,{scope:'reports',action:'recordEvidence',actor:{uid},payload:{conversationId:id,reason,cutoff,conversation,messages}});return reply(await r.json(),r.status);
    }
    if(data.action==='readConversationEvidence')data.action='readEvidence';
+   if(data.action==='listConversationReports')data.action='listEvidence';
    const r=await communityRequest(env,{scope,action:data.action==='privateCompetitionState'?'state':data.action,payload:data.payload||{},actor:{uid,displayName:account.displayName||'عضو مرآة',photoURL:/^https:\/\//.test(account.photoUrl||'')?account.photoUrl:'',owner},token});
    return reply(await r.json(),r.status);
   }
@@ -118,3 +121,4 @@ export default {async scheduled(event,env,ctx){ctx.waitUntil(Promise.all(['chess
 }};
 
 function communityRequest(env,data){const name=data.scope==='daily'?'daily:'+new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Tripoli',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date()):data.scope;return env.COMMUNITY.get(env.COMMUNITY.idFromName(name)).fetch('https://community/internal',{method:'POST',body:JSON.stringify(data)});}
+
