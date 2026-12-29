@@ -14,3 +14,10 @@ test('story image sharing sends a PNG attachment, never a competing URL or text'
  assert.equal(url.search,'');assert.equal(url.hash,'#story=story-one');
  assert.match(storyLink('story-one','capacitor://localhost'),/^https:\/\/hatemamany-wq\.github\.io\/Miraa\//);
 });
+
+test('native story sharing opens the system share sheet directly with a minimal browser fallback',()=>{
+ const text=require('node:fs').readFileSync(require('node:path').join(__dirname,'../story-share.js'),'utf8');
+ assert.match(text,/if\(native\)await send\(\)/);
+ for(const old of ['save-image','share-link','retry-share','share-excerpt','share-preview'])assert.ok(!text.includes(old));
+ assert.match(text,/story\.shareExcerpt/);
+});
