@@ -31,8 +31,12 @@ const server=http.createServer((req,res)=>{const u=req.url.split('?')[0],file=pa
  await page.click('[data-action="more:games"]');await page.waitForFunction(()=>document.querySelector('.podium .rank-1 b')?.textContent==='الملك');const places=await page.locator('.podium-place').evaluateAll(es=>es.map(e=>({rank:e.className,x:e.getBoundingClientRect().x})));assert.ok(places[0].x>places[1].x&&places[1].x>places[2].x);assert.equal(await page.locator('[data-chess-square]').count(),64);await page.click('[data-chess-square="e2"]');await page.click('[data-chess-square="e4"]');assert.match(await page.locator('#app').innerText(),/e4/);assert.match(await page.locator('[data-chess-square="e4"]').getAttribute('aria-label'),/أبيض p/);await page.click('#back');assert.equal(await page.locator('.more-tile').count(),4);
 assert.equal(await page.locator('#app [data-action="offer"]').count(),0);
  await page.click('[data-go="account"]');await page.evaluate(()=>window.testAuth({uid:'member',displayName:'عضو',email:'test@example.invalid'}));await page.waitForSelector('#accountMessages');
- assert.match(await page.locator('#app').innerText(),/المكافآت متوقفة مؤقتًا/);assert.equal(await page.locator('#app').innerText().then(t=>t.includes('فيديوي الخاص')||t.includes('مشاركاتك المعلقة')),false);
- const counters=await page.locator('#app h3').allTextContents();assert.ok(counters.indexOf('عدادات نشاطي')>=0);assert.equal(await page.locator('#tabs').evaluate(x=>x.scrollWidth<=x.clientWidth),true);
+ assert.doesNotMatch(await page.locator('#app').innerText(),/عدادات نشاطي|نشاط مبدئي/);assert.equal(await page.locator('#app').innerText().then(t=>t.includes('فيديوي الخاص')||t.includes('مشاركاتك المعلقة')),false);
+ const counters=await page.locator('#app h3').allTextContents();assert.equal(counters.indexOf('عدادات نشاطي'),-1);assert.equal(await page.locator('#tabs').evaluate(x=>x.scrollWidth<=x.clientWidth),true);
+ await page.click('[data-go="videos"]'); await page.evaluate(()=>document.documentElement.dataset.theme='ramadan');
+ assert.notEqual(await page.locator('body').evaluate(e=>getComputedStyle(e,'::before').backgroundImage),'none');
+ assert.equal(await page.locator('body').evaluate(e=>getComputedStyle(e,'::after').pointerEvents),'none');
+ await page.click('[data-go="home"]'); assert.notEqual(await page.locator('body').evaluate(e=>getComputedStyle(e,'::after').content),'none');
  assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>window.calls.length),0);
- console.log('PASS: six tabs, video landing, inline writing, no search/order, four More pages and working chess, account messages below counters, no works gallery, no Functions calls, 390px layout');
+ console.log('PASS: six tabs, video landing, inline writing, no search/order, four More pages and working chess, account messages with counters paused, no works gallery, no Functions calls, 390px layout');
  }finally{await browser.close();server.close();}})().catch(e=>{console.error(e);process.exitCode=1;server.close();});
