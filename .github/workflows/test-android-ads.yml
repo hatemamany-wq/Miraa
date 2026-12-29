@@ -2,7 +2,7 @@ name: Miraa Android ads diagnostic APK
 on:
   push:
     branches: [fix/private-report-evidence]
-    paths: ['.github/workflows/test-android-ads.yml']
+    paths: ['.github/workflows/test-android-ads.yml', 'android/app/src/main/java/com/miraa/community/MiraaAdsPlugin.java']
   workflow_dispatch:
 permissions:
   contents: read
