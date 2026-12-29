@@ -4212,17 +4212,23 @@ var CommunityEngine = class {
         }
         if (action === "recordEvidence") {
           const reportId = crypto.randomUUID(), messages = Array.isArray(payload.messages) ? payload.messages : [];
-          const chunks = []; let batch = [], bytes = 2;
+          const chunks = [];
+          let batch = [], bytes = 2;
           const encoder = new TextEncoder();
           for (const message of messages) {
             const n = encoder.encode(JSON.stringify(message)).length + 1;
-            if (n > 48000) throw Error("Message evidence too large");
-            if (bytes + n > 48000 && batch.length) { chunks.push(batch); batch = []; bytes = 2; }
-            batch.push(message); bytes += n;
+            if (n > 48e3) throw Error("Message evidence too large");
+            if (bytes + n > 48e3 && batch.length) {
+              chunks.push(batch);
+              batch = [];
+              bytes = 2;
+            }
+            batch.push(message);
+            bytes += n;
           }
           if (batch.length) chunks.push(batch);
           const { messages: ignored, ...metadata } = payload;
-          await this.ctx.storage.transaction(async tx => {
+          await this.ctx.storage.transaction(async (tx) => {
             for (let i = 0; i < chunks.length; i++) await tx.put("evidenceChunk:" + reportId + ":" + i, chunks[i]);
             await tx.put("evidence:" + reportId, { ...metadata, reporterId: actor.uid, capturedAt: Date.now(), chunkCount: chunks.length, messageCount: messages.length });
           });
@@ -4230,9 +4236,14 @@ var CommunityEngine = class {
         }
         if (action === "listEvidence" && actor.owner) {
           const cursor = typeof payload.cursor === "string" && /^[a-zA-Z0-9_-]{1,180}$/.test(payload.cursor) ? payload.cursor : "";
-          const records = await this.ctx.storage.list({ prefix: "evidence:", limit: 5, ...(cursor ? { startAfter: "evidence:" + cursor } : {}) });
+          const records = await this.ctx.storage.list({ prefix: "evidence:", limit: 5, ...cursor ? { startAfter: "evidence:" + cursor } : {} });
           const entries = Array.from(records, ([id, v]) => ({
-            reportId: id.slice("evidence:".length), reporterId: v.reporterId, conversationId: v.conversationId, reason: v.reason, capturedAt: v.capturedAt, messageCount: v.messageCount ?? v.messages?.length ?? 0
+            reportId: id.slice("evidence:".length),
+            reporterId: v.reporterId,
+            conversationId: v.conversationId,
+            reason: v.reason,
+            capturedAt: v.capturedAt,
+            messageCount: v.messageCount ?? v.messages?.length ?? 0
           }));
           return json({ result: { entries, nextCursor: entries.length === 5 ? entries[entries.length - 1].reportId : null } });
         }
@@ -4336,4 +4347,3 @@ export {
  * ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
  * POSSIBILITY OF SUCH DAMAGE.
  */
-

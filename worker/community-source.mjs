@@ -10,7 +10,60 @@ export class CommunityEngine {
   try{
    const input=await request.json(),{scope,action,payload={},actor=null,token=''}=input;
    if(scope==='verifyWorks')return json({works:await verifyWorkBatch(this.env,token,input.paths)});
-   if(scope==='reports'){if(!actor?.uid)return json({error:'auth'},403);if(action==='reserveEvidence'){const day=new Date().toISOString().slice(0,10),k='reportQuota:'+day+':'+actor.uid;return this.ctx.storage.transaction(async tx=>{const n=await tx.get(k)||0;if(n>=5)return json({error:'بلغت حد بلاغات المحادثات اليومي؛ تواصل مع الدعم عند الضرورة'},429);await tx.put(k,n+1);return json({result:{reserved:true}});});}if(action==='recordEvidence'){const reportId=crypto.randomUUID();await this.ctx.storage.put('evidence:'+reportId,{reporterId:actor.uid,...payload,capturedAt:Date.now()});return json({result:{reportId}});}if(action==='readEvidence'&&actor.owner){const evidence=await this.ctx.storage.get('evidence:'+key(payload.reportId));return json({result:evidence||null});}return json({error:'forbidden'},403);}
+      if (scope === "reports") {
+        if (!actor?.uid) return json({ error: "auth" }, 403);
+        if (action === "reserveEvidence") {
+          const day = new Date().toISOString().slice(0, 10), k = "reportQuota:" + day + ":" + actor.uid;
+          return this.ctx.storage.transaction(async (tx) => {
+            const n = await tx.get(k) || 0;
+            if (n >= 5) return json({ error: "بلغت حد بلاغات المحادثات اليومي؛ تواصل مع الدعم عند الضرورة" }, 429);
+            await tx.put(k, n + 1);
+            return json({ result: { reserved: true } });
+          });
+        }
+        if (action === "recordEvidence") {
+          const reportId = crypto.randomUUID(), messages = Array.isArray(payload.messages) ? payload.messages : [];
+          const chunks = []; let batch = [], bytes = 2;
+          const encoder = new TextEncoder();
+          for (const message of messages) {
+            const n = encoder.encode(JSON.stringify(message)).length + 1;
+            if (n > 48000) throw Error("Message evidence too large");
+            if (bytes + n > 48000 && batch.length) { chunks.push(batch); batch = []; bytes = 2; }
+            batch.push(message); bytes += n;
+          }
+          if (batch.length) chunks.push(batch);
+          const { messages: ignored, ...metadata } = payload;
+          await this.ctx.storage.transaction(async tx => {
+            for (let i = 0; i < chunks.length; i++) await tx.put("evidenceChunk:" + reportId + ":" + i, chunks[i]);
+            await tx.put("evidence:" + reportId, { ...metadata, reporterId: actor.uid, capturedAt: Date.now(), chunkCount: chunks.length, messageCount: messages.length });
+          });
+          return json({ result: { reportId } });
+        }
+        if (action === "listEvidence" && actor.owner) {
+          const cursor = typeof payload.cursor === "string" && /^[a-zA-Z0-9_-]{1,180}$/.test(payload.cursor) ? payload.cursor : "";
+          const records = await this.ctx.storage.list({ prefix: "evidence:", limit: 5, ...(cursor ? { startAfter: "evidence:" + cursor } : {}) });
+          const entries = Array.from(records, ([id, v]) => ({
+            reportId: id.slice("evidence:".length), reporterId: v.reporterId, conversationId: v.conversationId, reason: v.reason, capturedAt: v.capturedAt, messageCount: v.messageCount ?? v.messages?.length ?? 0
+          }));
+          return json({ result: { entries, nextCursor: entries.length === 5 ? entries[entries.length - 1].reportId : null } });
+        }
+        if (action === "readEvidence" && actor.owner) {
+          const reportId = key(payload.reportId);
+          const evidence = await this.ctx.storage.get("evidence:" + reportId);
+          if (!evidence) return json({ result: null });
+          if (Number.isInteger(evidence.chunkCount)) {
+            const messages = [];
+            for (let i = 0; i < evidence.chunkCount; i++) {
+              const chunk = await this.ctx.storage.get("evidenceChunk:" + reportId + ":" + i);
+              if (!Array.isArray(chunk)) throw Error("Incomplete conversation evidence");
+              messages.push(...chunk);
+            }
+            return json({ result: { ...evidence, messages } });
+          }
+          return json({ result: evidence });
+        }
+        return json({ error: "forbidden" }, 403);
+      }
    if(!['daily','chess','competition'].includes(scope))return json({error:'scope'},400);
    const db=storageDatabase(this.ctx.storage,createWorkReader(this.env,token)),exports={};
    class DomainError extends Error{constructor(code,message){super(message);this.code=code;}}
@@ -38,3 +91,4 @@ export class CommunityEngine {
   }catch(e){return json({error:e.message||'تعذّر إكمال العملية'},400);}
  }
 }
+
