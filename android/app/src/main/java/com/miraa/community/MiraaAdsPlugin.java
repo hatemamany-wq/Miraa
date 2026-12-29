@@ -95,7 +95,8 @@ public class MiraaAdsPlugin extends Plugin {
     private void createBanner(){
         if(banner!=null||destroyed)return;
         ensureBannerBox();
-        banner=new Banner(getActivity(),new BannerListener(){
+        banner=new Banner(getActivity());
+        banner.setBannerListener(new BannerListener(){
             public void onReceiveAd(View v){bannerLoaded=true;updateBanner();report("banner-loaded");}
             public void onFailedToReceiveAd(View v){bannerLoaded=false;updateBanner();report("banner-unavailable");scheduleBannerRetry();}
             public void onImpression(View v){report("banner-impression");}
