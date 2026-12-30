@@ -1,0 +1,72 @@
+name: Miraa Administration Android test 1.2.1
+on:
+  push:
+    branches: [levelplay-test-20261230]
+    paths:
+      - .github/workflows/admin-test.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  admin:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q Miraa-LevelPlay-1.2.1-source.zip -d candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+        working-directory: candidate
+      - run: npm run build && npm test
+        working-directory: candidate
+      - name: Package separate administration app
+        working-directory: candidate
+        run: |
+          node --input-type=module <<'JS'
+          import {build} from 'esbuild';
+          import {cp,mkdir,readFile,writeFile,rm} from 'node:fs/promises';
+          const out='admin-native';
+          await mkdir(out,{recursive:true});
+          for (const f of ['firebase-config.js','manifest.webmanifest','assets']) await cp('admin-app/'+f,out+'/'+f,{recursive:true});
+          await cp('launch-config.js',out+'/launch-config.js');
+          let html=await readFile('admin-app/index.html','utf8');
+          html=html.replace('src="../launch-config.js"','src="launch-config.js"').replace('src="moderation.js"','src="administration.js"');
+          html=html.replace('<a href="../">العودة لمرآة</a>','<p class="muted">نسخة إدارة اختبار 1.2.1 — متصلة ببيانات مرآة الحالية. إجراءات الحفظ والإشراف تؤثر على البيانات الفعلية.</p>');
+          await writeFile(out+'/index.html',html);
+          await build({entryPoints:['admin-app/moderation.js'],bundle:true,format:'esm',target:['chrome107'],outfile:out+'/administration.js',minify:true,plugins:[{name:'bundle-firebase',setup(b){b.onResolve({filter:/^https:\/\/www\.gstatic\.com\/firebasejs\/10\.14\.1\/firebase-(.+)\.js$/}, async args=>{const name=args.path.match(/firebase-([^/]+)\.js$/)[1];return b.resolve('firebase/'+name,{resolveDir:process.cwd(),kind:'import-statement'});});}}]});
+          const config=JSON.parse(await readFile('capacitor.config.json','utf8')); config.appId='com.miraa.admin'; config.appName='إدارة مرآة'; config.webDir=out; await writeFile('capacitor.config.json',JSON.stringify(config));
+          const gradle='android/app/build.gradle'; let g=await readFile(gradle,'utf8'); g=g.replace('applicationId "com.miraa.community"','applicationId "com.miraa.admin"').split('\n').filter(l=>!l.includes('com.unity3d.ads-mediation')&&!l.includes('com.google.android.gms:play-services-')).join('\n'); await writeFile(gradle,g);
+          const jp='android/app/src/main/java/com/miraa/community/'; await rm(jp+'MiraaAdsPlugin.java'); await writeFile(jp+'MainActivity.java','package com.miraa.community;\nimport com.getcapacitor.BridgeActivity;\npublic class MainActivity extends BridgeActivity {}\n');
+          const manifest='android/app/src/main/AndroidManifest.xml'; let m=await readFile(manifest,'utf8'); m=m.replace(/<intent-filter>\s*<action android:name="android.intent.action.VIEW"[\s\S]*?<\/intent-filter>/,'').replace(/\s*<uses-permission android:name="android.permission.RECORD_AUDIO"\s*\/>/,''); await writeFile(manifest,m);
+          const strings='android/app/src/main/res/values/strings.xml'; let s=await readFile(strings,'utf8'); s=s.replaceAll('>مرآة<','>إدارة مرآة<').replaceAll('>com.miraa.community<','>com.miraa.admin<'); await writeFile(strings,s);
+          console.log('Admin APK will use separate ID, original owner/moderator checks, no advertising SDK and no microphone permission.');
+          JS
+          node scripts/prepare-icons.mjs
+          npx cap sync android
+      - name: Android SDK
+        working-directory: candidate
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then
+            sdkmanager 'platforms;android-36'
+          fi
+      - name: Build administrative APK
+        working-directory: candidate/android
+        run: chmod +x gradlew && ./gradlew assembleDebug --no-daemon
+      - name: Verify and name APK
+        run: |
+          mkdir -p result
+          cp candidate/android/app/build/outputs/apk/debug/app-debug.apk result/Miraa-Admin-1.2.1-Test.apk
+          sha256sum result/Miraa-Admin-1.2.1-Test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-Admin-1.2.1-Test-APK
+          path: result/Miraa-Admin-1.2.1-Test.apk
+          if-no-files-found: error
