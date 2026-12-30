@@ -48,7 +48,7 @@ jobs:
         working-directory: candidate
         run: |
           echo "sdk.dir=$ANDROID_HOME" > android/local.properties
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+          test -f "$ANDROID_HOME/platforms/android-36/android.jar"
       - name: Build actual Release APK and AAB (unsigned for offline signing)
         working-directory: candidate/android
         run: chmod +x gradlew && ./gradlew assembleRelease bundleRelease --no-daemon
@@ -57,7 +57,9 @@ jobs:
           mkdir -p result
           cp candidate/android/app/build/outputs/apk/release/app-release-unsigned.apk result/Miraa-1.2.2-unsigned.apk
           cp candidate/android/app/build/outputs/bundle/release/app-release.aab result/Miraa-1.2.2-unsigned.aab
-          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" result/
+          signer=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner.jar | sort -V | tail -1)
+          test -n "$signer"
+          cp "$signer" result/
           sha256sum result/*
       - uses: actions/upload-artifact@v4
         with:
