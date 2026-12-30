@@ -1,0 +1,66 @@
+name: Miraa Android release candidate 1.2.2
+on:
+  push:
+    branches: [levelplay-test-20261230]
+    paths: [.github/workflows/release-candidate-122.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract reviewed source and apply release fixes
+        run: |
+          unzip -q Miraa-LevelPlay-1.2.1-source.zip -d candidate
+          cd candidate
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(file, old, new):
+              p=Path(file); s=p.read_text()
+              assert old in s, file
+              p.write_text(s.replace(old,new,1))
+          replace('video-feed.js',"function finished(s){if(typeof window.MIRAA_REQUEST_AD==='function')","function finished(s){if(s.index!==current||!active())return;if(typeof window.MIRAA_REQUEST_AD==='function')")
+          replace('video-feed.js',"activate(next);feed.scrollTo","activate(next,false);feed.scrollTo")
+          replace('video-feed.js',"function activate(index){\n  if(dead||index===current)return;slots.forEach(pause);current=index","function activate(index,countDeparture=true){\n  if(dead||index===current)return;const departed=current>=0&&countDeparture&&active();slots.forEach(pause);current=index")
+          replace('video-feed.js',"  slots.forEach(position);\n }\n const message","  slots.forEach(position);\n  if(departed&&typeof window.MIRAA_REQUEST_AD==='function')Promise.resolve(window.MIRAA_REQUEST_AD('video')).catch(()=>{});\n }\n const message")
+          replace('ad-policy.js',"if(reason==='video')policy.complete();\n  if(!configured||!canShow()||inFlight||!policy.due(reason))return false;","if(!canShow()||inFlight)return false;\n  if(reason==='video')policy.complete();\n  if(!configured||!policy.due(reason))return false;")
+          replace('android/app/build.gradle','versionCode 5','versionCode 6')
+          replace('android/app/build.gradle','versionName "1.2.1"','versionName "1.2.2"')
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci
+        working-directory: candidate
+      - run: node scripts/prepare-icons.mjs && npm run sync
+        working-directory: candidate
+      - run: npm test
+        working-directory: candidate
+      - name: Android SDK
+        working-directory: candidate
+        run: |
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0'
+      - name: Build actual Release APK and AAB (unsigned for offline signing)
+        working-directory: candidate/android
+        run: chmod +x gradlew && ./gradlew assembleRelease bundleRelease --no-daemon
+      - name: Package unsigned files and official signing tool
+        run: |
+          mkdir -p result
+          cp candidate/android/app/build/outputs/apk/release/app-release-unsigned.apk result/Miraa-1.2.2-unsigned.apk
+          cp candidate/android/app/build/outputs/bundle/release/app-release.aab result/Miraa-1.2.2-unsigned.aab
+          cp "$ANDROID_HOME/build-tools/36.0.0/lib/apksigner.jar" result/
+          sha256sum result/*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-1.2.2-release-unsigned
+          path: result/
+          if-no-files-found: error
