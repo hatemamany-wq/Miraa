@@ -1,0 +1,75 @@
+name: Miraa web preview 1.2.2
+on:
+  push:
+    branches: [main]
+    paths: [.github/workflows/web-preview-122.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  preview:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          ref: e94a1abbe248217b44b34651f72adfeaae635534
+          path: release-source
+      - name: Extract the exact Android candidate source
+        run: |
+          unzip -q release-source/Miraa-LevelPlay-1.2.1-source.zip -d candidate
+          cd candidate
+          python3 - <<'PY'
+          from pathlib import Path
+          def replace(file, old, new):
+              p=Path(file); s=p.read_text()
+              assert old in s, file
+              p.write_text(s.replace(old,new,1))
+          replace('video-feed.js',"function finished(s){if(typeof window.MIRAA_REQUEST_AD==='function')","function finished(s){if(s.index!==current||!active())return;if(typeof window.MIRAA_REQUEST_AD==='function')")
+          replace('video-feed.js',"activate(next);feed.scrollTo","activate(next,false);feed.scrollTo")
+          replace('video-feed.js',"function activate(index){\n  if(dead||index===current)return;slots.forEach(pause);current=index","function activate(index,countDeparture=true){\n  if(dead||index===current)return;const departed=current>=0&&countDeparture&&active();slots.forEach(pause);current=index")
+          replace('video-feed.js',"  slots.forEach(position);\n }\n const message","  slots.forEach(position);\n  if(departed&&typeof window.MIRAA_REQUEST_AD==='function')Promise.resolve(window.MIRAA_REQUEST_AD('video')).catch(()=>{});\n }\n const message")
+          replace('ad-policy.js',"if(reason==='video')policy.complete();\n  if(!configured||!canShow()||inFlight||!policy.due(reason))return false;","if(!canShow()||inFlight)return false;\n  if(reason==='video')policy.complete();\n  if(!configured||!policy.due(reason))return false;")
+          PY
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - run: npm ci
+        working-directory: candidate
+      - run: node scripts/prepare-icons.mjs && npm run build && npm test
+        working-directory: candidate
+      - name: Preserve the existing site and add the web candidate separately
+        run: |
+          test -f public/index.html
+          cp -a public site
+          test ! -e site/test-122
+          cp -a candidate/public site/test-122
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p=Path('site/test-122/index.html'); s=p.read_text()
+          s=re.sub(r'app\.js\?v=[^"\s<]+','app.js?v=preview122',s)
+          s=s.replace('</head>','<meta name="robots" content="noindex,nofollow"></head>')
+          s=s.replace('<title>','<title>1.2.2 — اختبار | ')
+          p.write_text(s)
+          Path('site/test-122/version.txt').write_text('Miraa 1.2.2 web test\n')
+          PY
+          test -f site/test-122/admin-app/index.html
+          test -f site/test-122/app.js
+          test -f site/test-122/assets/miraa-icon.png
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - uses: actions/deploy-pages@v4
+        id: deploy
