@@ -15,7 +15,7 @@ jobs:
         app: [member, admin]
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -q Miraa-1.2.3-source.zip -d candidate
+      - run: unzip -q Miraa-1.2.3-source.zip -x App.js -d candidate
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -54,7 +54,7 @@ jobs:
         app: [member, admin]
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -q Miraa-1.2.3-source.zip -d candidate
+      - run: unzip -q Miraa-1.2.3-source.zip -x App.js -d candidate
       - uses: actions/setup-node@v4
         with:
           node-version: 22
