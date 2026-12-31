@@ -1,3 +1,4 @@
+import {incomingPlayer} from './incoming-share.js?v=publish1';
 export function bunnyFileChoices(value){
  try{
   const u=new URL(value),m=u.pathname.match(/^\/(?:play|embed)\/853352\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i);
@@ -11,18 +12,19 @@ export function mountVideoFeed(root){
  const feed=root.querySelector('.video-feed');if(!feed)return ()=>{};
  const cards=[...feed.querySelectorAll('.video-card')];if(!cards.length)return ()=>{};
  const clips=cards.map(card=>{
-     const m=card.querySelector('iframe.bunny-player,video'),original=m?.dataset.feedSrc||m?.getAttribute('src')||'',embedded=m?.tagName==='IFRAME',choices=embedded?bunnyFileChoices(original):[];
-     const clip={card,src:choices[0]||original,bunny:embedded&&!choices.length,original,choices,quality:0,id:m?.dataset.videoId||card.querySelector('[data-action^="shareVideo:"]')?.dataset.action.slice(11)||''};m?.remove();return clip;
+     const m=card.querySelector('iframe.bunny-player,iframe.external-player,video'),original=m?.dataset.feedSrc||m?.getAttribute('src')||'',embedded=m?.tagName==='IFRAME',external=m?.classList.contains('external-player')&&incomingPlayer(m.dataset.sourceUrl)?.src===original,choices=embedded&&!external?bunnyFileChoices(original):[];
+     const clip={card,src:choices[0]||original,bunny:embedded&&!external&&!choices.length,external,original,choices,quality:0,id:m?.dataset.videoId||card.querySelector('[data-action^="shareVideo:"]')?.dataset.action.slice(11)||''};m?.remove();return clip;
     });
  let current=-1,dead=false,raf=0,wantSound=false,blocked=false,serial=0,queuedAdvance=null;
  const active=()=>!dead&&!document.hidden&&window.MIRAA_NATIVE_ACTIVE!==false&&!window.MIRAA_AD_OPEN&&!window.MIRAA_SHARE_OPEN;
  const button=document.createElement('button');button.type='button';button.className='feed-sound';feed.before(button);
  const label=()=>{button.textContent=blocked?'🔇 اضغط لتشغيل الصوت':wantSound?'🔊 كتم الصوت':'🔇 تشغيل الصوت';button.setAttribute('aria-label',button.textContent);};label();
  const slots=Array.from({length:Math.min(2,cards.length)},()=>{const el=document.createElement('div');el.className='feed-player-slot';feed.append(el);return {el,index:-1,version:0,ready:false,iframe:null,video:null,src:'',fallback:false};});
- const send=(s,method,value,listener)=>{if(!s.iframe||!s.ready)return;const msg={context:'player.js',version:'0.0.11',method};if(value!==undefined)msg.value=value;if(listener)msg.listener=listener;s.iframe.contentWindow?.postMessage(JSON.stringify(msg),BUNNY_ORIGIN);};
- const pause=s=>{if(s.video&&!s.video.hidden)s.video.pause();send(s,'pause');};
+ const send=(s,method,value,listener)=>{if(!s.iframe||!s.ready||!clips[s.index]?.bunny)return;const msg={context:'player.js',version:'0.0.11',method};if(value!==undefined)msg.value=value;if(listener)msg.listener=listener;s.iframe.contentWindow?.postMessage(JSON.stringify(msg),BUNNY_ORIGIN);};
+ const pause=s=>{if(s.video&&!s.video.hidden)s.video.pause();if(clips[s.index]?.external)s.iframe?.removeAttribute('src');else send(s,'pause');};
  const play=s=>{if(!s||!active()||s.index!==current)return;const audible=wantSound&&!s.fallback;
-  if(clips[s.index].bunny){send(s,audible?'unmute':'mute');send(s,'play');}
+  if(clips[s.index].external){if(s.iframe&&s.iframe.getAttribute('src')!==s.src)s.iframe.src=s.src;}
+  else if(clips[s.index].bunny){send(s,audible?'unmute':'mute');send(s,'play');}
   else if(s.video){s.video.muted=!audible;const version=s.version;s.video.play()?.catch(()=>{if(dead||s.version!==version||s.index!==current)return;if(audible){s.fallback=true;blocked=true;label();play(s);}else{blocked=true;label();}});}
  };
  const position=s=>{if(s.index<0)return;const card=cards[s.index];s.el.style.top=card.offsetTop+'px';s.el.style.height=card.offsetHeight+'px';s.el.style.opacity=s.index===current?'1':'0';s.el.style.pointerEvents=s.index===current?'auto':'none';s.el.setAttribute('aria-hidden',String(s.index!==current));if(s.iframe)s.iframe.tabIndex=s.index===current?0:-1;if(s.video)s.video.tabIndex=s.index===current?0:-1;};
@@ -30,7 +32,13 @@ export function mountVideoFeed(root){
  function advance(s){if(!active()||s.index!==current)return;const next=(current+1)%cards.length;if(next===current){if(clips[current].bunny)send(s,'setCurrentTime',0);else s.video.currentTime=0;play(s);return;}activate(next);feed.scrollTo({top:cards[next].offsetTop,behavior:'instant'});}
  function assign(s,index){
   if(s.index===index)return;pause(s);s.index=index;s.version++;s.ready=false;s.fallback=false;s.token='miraa-'+(++serial);const clip=clips[index];position(s);
-  if(clip.bunny){
+  if(clip.external){
+   if(s.video){s.video.pause();s.video.removeAttribute('src');s.video.load();s.video.hidden=true;}
+   if(s.iframe){s.iframe.remove();s.iframe=null;}
+   s.iframe=document.createElement('iframe');s.iframe.className='external-player';s.iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';s.iframe.allowFullscreen=true;s.iframe.referrerPolicy='strict-origin-when-cross-origin';s.iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox');s.iframe.title=clip.card.querySelector('.video-title')?.textContent||'فيديو مشارَك';s.iframe.style.cssText='display:block;width:100%;height:100%;border:0;background:#000';s.el.append(s.iframe);s.src=clip.src;s.ready=true;
+  }else if(clip.bunny){
+   if(s.iframe?.classList.contains('external-player')){s.iframe.remove();s.iframe=null;}
+
    if(s.video){s.video.pause();s.video.removeAttribute('src');s.video.load();s.video.hidden=true;}
    if(!s.iframe){s.iframe=document.createElement('iframe');s.iframe.className='bunny-player';s.iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';s.iframe.allowFullscreen=true;s.iframe.referrerPolicy='strict-origin-when-cross-origin';s.iframe.loading='eager';s.el.append(s.iframe);}
    const u=new URL(clip.src);u.searchParams.set('autoplay','false');u.searchParams.set('muted','true');u.searchParams.set('preload','true');u.searchParams.set('loop','false');u.searchParams.set('miraaSlot',s.token);
@@ -51,7 +59,7 @@ export function mountVideoFeed(root){
   position(s);
  }
  function activate(index){
-  if(dead||index===current)return;slots.forEach(pause);current=index;blocked=false;label();
+  if(dead||index===current)return;slots.forEach(pause);current=index;blocked=false;label();button.hidden=!!clips[index].external;
   const chosen=slots.find(s=>s.index===index)||slots.find(s=>s.index!==(index+1)%cards.length)||slots[0];assign(chosen,index);position(chosen);play(chosen);
   if(cards.length>1){const neighbour=slots.find(s=>s!==chosen);assign(neighbour,(index+1)%cards.length);}
   slots.forEach(position);
