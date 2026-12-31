@@ -1,0 +1,75 @@
+name: Build Miraa 1.2.3 candidates
+on:
+  push:
+    branches: [release-candidate-1.2.3]
+    paths: ['Miraa-1.2.3-source.zip', '.github/workflows/miraa-123-build.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [member, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q Miraa-1.2.3-source.zip -d candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - run: npm ci && node scripts/prepare-icons.mjs && npm run sync && npm test && node tests/media-check.mjs
+        working-directory: candidate
+      - if: matrix.app == 'admin'
+        run: node scripts/build-admin-mobile.mjs
+        working-directory: candidate
+      - run: |
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
+          if [ ! -f "$ANDROID_HOME/platforms/android-36/android.jar" ]; then sdkmanager 'platforms;android-36'; fi
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleRelease bundleRelease --no-daemon
+        working-directory: candidate
+      - run: |
+          mkdir -p result
+          cp candidate/android/app/build/outputs/apk/release/*unsigned.apk result/Miraa-${{ matrix.app }}-1.2.3-unsigned.apk
+          cp candidate/android/app/build/outputs/bundle/release/*.aab result/Miraa-${{ matrix.app }}-1.2.3-unsigned.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-1.2.3-Android-${{ matrix.app }}
+          path: result
+          if-no-files-found: error
+  ios:
+    runs-on: macos-15
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [member, admin]
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q Miraa-1.2.3-source.zip -d candidate
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - run: npm ci && node scripts/prepare-icons.mjs && npm run sync && npm test
+        working-directory: candidate
+      - if: matrix.app == 'admin'
+        run: node scripts/build-admin-mobile.mjs
+        working-directory: candidate
+      - run: xcodebuild -project ios/App/App.xcodeproj -scheme App -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath ios/build CODE_SIGNING_ALLOWED=NO build
+        working-directory: candidate
+      - run: ditto -c -k --keepParent candidate/ios/build/Build/Products/Release-iphoneos/App.app Miraa-${{ matrix.app }}-iOS-1.2.3-unsigned.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Miraa-1.2.3-iOS-${{ matrix.app }}-unsigned
+          path: Miraa-${{ matrix.app }}-iOS-1.2.3-unsigned.zip
+          if-no-files-found: error
