@@ -1,0 +1,252 @@
+name: Miraa publish received videos
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/receive-publish.yml
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: miraa-sharing-fix
+  cancel-in-progress: false
+jobs:
+  sharing:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Add received videos to the public feed
+        run: |
+          cat > /tmp/miraa-publish.patch <<'MIRAA_PATCH'
+          --- a/incoming-share.js
+          +++ b/incoming-share.js
+          @@ -27,24 +27,26 @@
+            if(is('tiktok.com')){const id=u.pathname.match(/\/(?:video|player\/v1)\/(\d{10,25})(?:\/|$)/)?.[1];if(id)return {type:'iframe',src:'https://www.tiktok.com/player/v1/'+id+'?controls=1&autoplay=0',provider:'تيك توك'};}
+            return null;
+           }
+          -export function installIncomingShare({onPause=()=>{}}={}){
+          +export function installIncomingShare({onPause=()=>{},onPublish=null}={}){
+            let dialog=null,saved=null;
+          + let submitting=false;
+            const read=()=>{try{const d=JSON.parse(sessionStorage.getItem(KEY)||'null');return d&&Date.now()-d.savedAt<86400000&&sharedUrl(d.url)?d:null;}catch{return null;}};
+          - const persist=d=>{saved=d;try{if(d)sessionStorage.setItem(KEY,JSON.stringify({...d,savedAt:Date.now()}));else sessionStorage.removeItem(KEY);}catch{}};
+          + const persist=d=>{window.MIRAA_HAS_INCOMING=!!d;saved=d?{...d,operationId:d.operationId||crypto.randomUUID()}:null;try{if(d)sessionStorage.setItem(KEY,JSON.stringify({...saved,savedAt:Date.now()}));else sessionStorage.removeItem(KEY);}catch{}};
+            const scrub=()=>{try{const u=new URL(location.href);for(const k of ['share','url','text','title','receive'])u.searchParams.delete(k);const h=new URLSearchParams(u.hash.slice(1));if(['share','url','text','receive'].some(k=>h.has(k)))u.hash='';history.replaceState(null,'',u.href);}catch{}};
+            function open(incoming){
+             if(incoming)persist(incoming);dialog?.close();onPause();
+             const d=document.createElement('dialog');dialog=d;d.id='miraa-incoming-share';d.dir='rtl';d.style.cssText='width:min(560px,96vw);max-height:92dvh;overflow:auto;background:#0f1c35;color:white;border:1px solid #45e1cb;border-radius:18px;padding:14px;box-sizing:border-box';
+          -  d.innerHTML='<header style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2 style="margin:0;font-size:20px">الفيديو المستلَم</h2><button class="btn alt" data-close aria-label="إغلاق الفيديو">إغلاق</button></header><form data-entry><label for="incomingVideoUrl">رابط الفيديو</label><textarea id="incomingVideoUrl" class="field" dir="ltr" maxlength="12000" placeholder="الصق الرابط هنا"></textarea><div class="actions"><button class="btn" type="submit">عرض الفيديو</button><button class="btn alt" type="button" data-paste>لصق الرابط</button></div></form><p data-status role="status" aria-live="polite"></p><div data-player style="width:100%;background:#000;border-radius:12px;overflow:hidden" hidden></div><details data-help hidden><summary style="padding:12px;cursor:pointer">إذا لم يعمل المشغّل</summary><p>التشغيل داخل مرآة يعتمد على سماح المصدر بتضمين الفيديو. المحتوى الخاص أو المحذوف أو المحظور من التضمين لا يعمل هنا.</p><a class="btn alt" data-source target="_blank" rel="noopener noreferrer" referrerpolicy="strict-origin-when-cross-origin">فتح المصدر</a></details>';
+          -  const input=d.querySelector('textarea'),entry=d.querySelector('form'),status=d.querySelector('[data-status]'),box=d.querySelector('[data-player]'),help=d.querySelector('[data-help]');input.value=saved?.url||'';let current='';
+          +  d.innerHTML='<header style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2 style="margin:0;font-size:20px">الفيديو المستلَم</h2><button class="btn alt" data-close aria-label="إغلاق الفيديو">إغلاق</button></header><form data-entry><label for="incomingVideoUrl">رابط الفيديو</label><textarea id="incomingVideoUrl" class="field" dir="ltr" maxlength="12000" placeholder="الصق الرابط هنا"></textarea><div class="actions"><button class="btn" type="submit">عرض الفيديو</button><button class="btn alt" type="button" data-paste>لصق الرابط</button></div></form><p data-status role="status" aria-live="polite"></p><div data-player style="width:100%;background:#000;border-radius:12px;overflow:hidden" hidden></div><div class="actions" data-publish-area hidden><button class="btn" data-publish>نشر في مرآة</button></div><details data-help hidden><summary style="padding:12px;cursor:pointer">إذا لم يعمل المشغّل</summary><p>التشغيل داخل مرآة يعتمد على سماح المصدر بتضمين الفيديو. المحتوى الخاص أو المحذوف أو المحظور من التضمين لا يعمل هنا.</p><a class="btn alt" data-source target="_blank" rel="noopener noreferrer" referrerpolicy="strict-origin-when-cross-origin">فتح المصدر</a></details>';
+          +  const input=d.querySelector('textarea'),entry=d.querySelector('form'),status=d.querySelector('[data-status]'),box=d.querySelector('[data-player]'),help=d.querySelector('[data-help]');input.value=saved?.url||'';let current='',retain=false;
+             const clearPlayer=()=>{box.querySelectorAll('video').forEach(v=>{v.pause();v.removeAttribute('src');v.load();});box.replaceChildren();box.hidden=true;};
+             function display(){
+              const url=sharedUrl(input.value);if(!url){entry.hidden=false;status.textContent='الصق رابط الفيديو الذي تريد مشاهدته.';clearPlayer();help.hidden=true;return;}
+          -   persist({url,title:saved?.title||''});input.value=url;d.querySelector('[data-source]').href=url;help.hidden=false;
+          -   if(current===url&&box.childElementCount)return;
+          +   persist({url,title:saved?.title||'',...(saved?.url===url?{operationId:saved.operationId}:{})});input.value=url;d.querySelector('[data-source]').href=url;help.hidden=false;
+          +   d.querySelector('[data-publish-area]').hidden=true;
+          +   if(current===url&&box.childElementCount){d.querySelector('[data-publish-area]').hidden=!onPublish;return;}
+              clearPlayer();current=url;const player=incomingPlayer(url);
+              if(!player){entry.hidden=false;status.textContent='تم استلام الرابط، لكن لا يتوفر له مشغّل مدعوم داخل مرآة. استخدم الرابط الكامل للفيديو إن كان مختصرًا.';help.open=true;return;}
+          -   entry.hidden=true;box.hidden=false;box.style.height='min(64dvh,640px)';box.style.minHeight='220px';status.textContent='اضغط زر التشغيل داخل مشغّل '+player.provider+'.';
+          +   entry.hidden=true;box.hidden=false;d.querySelector('[data-publish-area]').hidden=!onPublish;box.style.height='min(64dvh,640px)';box.style.minHeight='220px';status.textContent='اضغط زر التشغيل داخل مشغّل '+player.provider+'.';
+              if(player.type==='video'){
+               const video=document.createElement('video');video.controls=true;video.playsInline=true;video.preload='metadata';video.src=player.src;video.style.cssText='width:100%;height:100%;object-fit:contain';video.addEventListener('error',()=>{status.textContent='تعذر تشغيل الفيديو من المصدر.';help.open=true;},{once:true});box.append(video);
+              }else{
+          @@ -53,10 +55,18 @@
+             }
+             entry.onsubmit=e=>{e.preventDefault();display();};
+             d.querySelector('[data-paste]').onclick=async()=>{try{input.value=await navigator.clipboard.readText();display();}catch{input.focus();status.textContent='اضغط مطولًا داخل الخانة واختر «لصق»، ثم «عرض الفيديو».';}};
+          +  d.querySelector('[data-publish]').onclick=async()=>{
+          +   if(submitting||!onPublish||!saved)return;
+          +   submitting=true;const post=d.querySelector('[data-publish]'),close=d.querySelector('[data-close]');post.disabled=close.disabled=true;status.textContent='جارٍ نشر الفيديو في مرآة…';
+          +   try{const result=await onPublish({...saved});if(result?.needsAccount){retain=true;d.close();}else if(result?.published){persist(null);d.close();}else status.textContent='لم يتم النشر؛ أكمل بيانات حسابك وأعد المحاولة.';}
+          +   catch(error){status.textContent='لم يتم النشر: '+error.message;}
+          +   finally{submitting=false;if(d.open)post.disabled=close.disabled=false;}
+          +  };
+          +  d.addEventListener('cancel',e=>{if(submitting)e.preventDefault();});
+             d.querySelector('[data-close]').onclick=()=>d.close();
+          -  d.addEventListener('close',()=>{clearPlayer();d.remove();if(dialog===d){persist(null);dialog=null;}},{once:true});document.body.append(d);d.showModal();if(input.value)display();
+          +  d.addEventListener('close',()=>{clearPlayer();d.remove();if(dialog===d){if(!retain)persist(null);dialog=null;}},{once:true});document.body.append(d);d.showModal();if(input.value)display();
+            }
+            function check(){const incoming=incomingFromLocation(location.href),u=new URL(location.href),h=new URLSearchParams(u.hash.slice(1));if(incoming||u.searchParams.has('receive')||h.has('receive')){scrub();open(incoming);}}
+          - saved=read();window.addEventListener('hashchange',check);check();window.MIRAA_OPEN_INCOMING=()=>open();if(saved&&!dialog)open(saved);
+          + saved=read();window.MIRAA_HAS_INCOMING=!!saved;window.addEventListener('hashchange',check);check();window.MIRAA_OPEN_INCOMING=()=>open();if(saved&&!dialog)open(saved);
+            return {open:()=>open(),dispose(){dialog?.close();window.removeEventListener('hashchange',check);delete window.MIRAA_OPEN_INCOMING;}};
+           }
+          --- a/app.js
+          +++ b/app.js
+          @@ -1,7 +1,7 @@
+          -import {installIncomingShare} from './incoming-share.js?v=player1';
+          +import {installIncomingShare,incomingPlayer} from './incoming-share.js?v=publish1';
+           import {openVideoShare,linkedVideo} from './video-share.js?v=brand2';
+           import {setAdPlacement} from './ad-policy.js?v=ads1';
+          -import {mountVideoFeed} from './video-feed.js?v=wide1';
+          +import {mountVideoFeed} from './video-feed.js?v=external1';
+           import {publicationFields} from './publication-policy.js';
+           import {communityRequest,communityState} from './community-gateway.js';
+           import {startLaunchActivity} from './launch-activity.js';
+          @@ -95,7 +95,25 @@
+           function chat(){return `<h2>الشات الصوتي الجماعي</h2>${notice('مغلق مؤقتًا خلال مرحلة الإطلاق.')}<div class="card"><h3>لقاءات مجتمع مرآة</h3><p>مجموعات صغيرة حتى ١٥ عضوًا بعد فتح القسم من الإدارة واستكمال أدوات الإشراف.</p><button class="btn" disabled>الشات الصوتي — مغلق مؤقتًا</button></div>`;}
+           const audioTypes=[['story','القصص الصوتية'],['poetry','الشعر'],['singing','الغناء']];
+           function audio(){const list=data.audios.filter(a=>(a.category||'story')===audioFilter);return `<h2>مكتبة الصوتيات</h2><section class="card"><h3>سجّل بصوتك أو ارفع تسجيلًا</h3><div class="actions">${[['story','سجّل قصة بصوتك'],['poetry','سجّل شعرًا بصوتك'],['singing','سجّل غناءً بصوتك']].map(([id,t])=>btn(t,`audioType:${id}`,true)).join('')}</div></section><div class="split reading-types">${audioTypes.map(([id,t])=>`<button data-action="audioFilter:${id}" class="${audioFilter===id?'active':''}">${t}</button>`).join('')}</div>${list.map(a=>`<div class="card" id="audio-${safe(a.id)}"><b>${safe(a.title)}</b> <span class="badge">${audioTypes.find(([id])=>id===(a.category||'story'))?.[1]||'قصة صوتية'}</span><p class="muted">${safe(a.author)}</p><audio class="audio" controls preload="none" src="${safe(a.url)}"></audio>${btn('التعليقات',`comments:audio:${a.id}`,true)}${memberTools('audios',a)}</div>`).join('')||empty('لا توجد تسجيلات منشورة بهذا النوع بعد.')}`;}
+          -function videos(){const ordered=shuffledFeed(data.videos.filter(v=>v.moderationStatus==='published'),feedSeed),target=linkedVideo();const list=target?[...ordered.filter(v=>v.id===target),...ordered.filter(v=>v.id!==target)]:ordered;return `<div class="row"><h2>الفيديوهات</h2>${btn('＋ انشر فيديو','uploadVideo')}${btn('استقبال رابط','receiveVideoLink',true)}</div><div class="video-feed">${list.map(v=>`<article class="video-card">${bunnyEmbed(v.url)?`<iframe class="bunny-player" data-feed-src="${safe(bunnyEmbed(v.url))}" title="${safe(v.title)}" allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe>`:`<video data-video-id="${safe(v.id)}" controls playsinline preload="metadata" data-feed-src="${safe(v.url)}"></video>`}<div class="video-brand"><img src="${logo}" alt="مرآة"><span>${safe(v.author)}</span></div><div class="video-tools"><button data-action="likeVideo:${safe(v.id)}" aria-label="إعجاب">♡<small>إعجاب</small></button><button data-action="comments:video:${safe(v.id)}" aria-label="التعليقات"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h16v12H10l-6 4V4Z"/></svg><small>${data.comments.filter(c=>c.kind==='video'&&c.target===v.id&&!c.replyTo).length}</small></button><button data-action="shareVideo:${safe(v.id)}" aria-label="المشاركة">↗<small>مشاركة</small></button><button data-action="report:videos:${safe(v.id)}" aria-label="إبلاغ">⋯</button></div><h3 class="video-title">${safe(v.title)}</h3></article>`).join('')||empty('لا توجد فيديوهات منشورة بعد.')}</div>`;}
+          +function videoCardHTML(v){const external=bunnyEmbed(v.url)?null:incomingPlayer(v.url);return `<article class="video-card">${external?.type==='iframe'?`<iframe class="external-player" data-source-url="${safe(v.url)}" data-feed-src="${safe(external.src)}" title="${safe(v.title)}" allow="fullscreen; encrypted-media; picture-in-picture" allowfullscreen></iframe>`:bunnyEmbed(v.url)?`<iframe class="bunny-player" data-feed-src="${safe(bunnyEmbed(v.url))}" title="${safe(v.title)}" allow="fullscreen; picture-in-picture" allowfullscreen loading="lazy"></iframe>`:`<video data-video-id="${safe(v.id)}" controls playsinline preload="metadata" data-feed-src="${safe(v.url)}"></video>`}<div class="video-brand"><img src="${logo}" alt="مرآة"><span>${external?'شاركه ':''}${safe(v.author)}</span></div><div class="video-tools"><button data-action="likeVideo:${safe(v.id)}" aria-label="إعجاب">♡<small>إعجاب</small></button><button data-action="comments:video:${safe(v.id)}" aria-label="التعليقات"><svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M4 4h16v12H10l-6 4V4Z"/></svg><small>${data.comments.filter(c=>c.kind==='video'&&c.target===v.id&&!c.replyTo).length}</small></button><button data-action="shareVideo:${safe(v.id)}" aria-label="المشاركة">↗<small>مشاركة</small></button><button data-action="report:videos:${safe(v.id)}" aria-label="إبلاغ">⋯</button></div><h3 class="video-title">${safe(v.title)}${external?`<small style="display:block;font-size:12px;margin-top:8px">المصدر: <a href="${safe(v.url)}" target="_blank" rel="noopener noreferrer">${safe(external.provider)}</a></small>`:''}</h3></article>`;}
+          +async function publishIncomingVideo({url,title,operationId}){
+          + if(!mediaNeed())return {needsAccount:true};
+          + const player=incomingPlayer(url);if(!player||String(url).length>4000)throw Error('رابط الفيديو غير مدعوم');
+          + if(!/^[a-f0-9-]{36}$/i.test(operationId||''))throw Error('أعد فتح مشاركة الفيديو');
+          + const actor=user,ref=doc(fire,'videos',operationId);
+          + const item={...publicationFields('videos'),proposedAgeRating:'general',title:String(title||'فيديو من '+player.provider).slice(0,160),url,author:actor.displayName||'عضو مرآة',authorId:actor.uid,createdAt:serverTimestamp()};
+          + try{await setDoc(ref,item);}catch(error){
+          +  // Missing documents cannot be read under the existing rules. Create first;
+          +  // on a retry, updates are denied and only the identical published post counts.
+          +  let previous;try{previous=await getDoc(ref);}catch{throw error;}
+          +  if(!previous.exists())throw error;
+          +  const old=previous.data();if(old.moderationStatus!=='published'||old.authorId!==actor.uid||old.url!==url)throw error;
+          + }
+          + if(!data.videos.some(v=>v.id===operationId))data.videos.unshift({id:operationId,...item});
+          + section='videos';page='';arg=null;location.hash='video='+encodeURIComponent(operationId);render();
+          + return {published:true,id:operationId};
+          +}
+          +function videos(){const ordered=shuffledFeed(data.videos.filter(v=>v.moderationStatus==='published'),feedSeed),target=linkedVideo();const list=target?[...ordered.filter(v=>v.id===target),...ordered.filter(v=>v.id!==target)]:ordered;return `<div class="row"><h2>الفيديوهات</h2>${btn('＋ انشر فيديو','uploadVideo')}${btn('استقبال رابط','receiveVideoLink',true)}</div><div class="video-feed">${list.map(videoCardHTML).join('')||empty('لا توجد فيديوهات منشورة بعد.')}</div>`;}
+           function generate(){return `<h2>توليد الفيديو بالذكاء الاصطناعي</h2>${notice('القسم موجود ضمن مرآة، لكن المحرك غير مفعّل حاليًا، ولا يتم تحصيل أي رسوم.') }<div class="card"><textarea class="field" disabled placeholder="اكتب المشهد الذي تتخيله..."></textarea><button class="btn" disabled>توليد الفيديو — مغلق مؤقتًا</button><p class="muted">عند التفعيل سيكون بإمكانك معاينة الفيديو ثم اختيار صوتك أو موسيقى مرخّصة أو الصمت قبل النشر.</p></div>`}
+           function market(){return `<div class="row"><h2>سوق القصص</h2>${btn('＋ أضف عرضًا','offer')}</div>${notice('العروض هنا للتواصل الاستكشافي فقط؛ لا مدفوعات ولا عقود إلكترونية ولا نقل حقوق داخل النسخة التجريبية.')}${data.listings.map(l=>`<div class="card"><b>${safe(l.title)}</b><p>${safe(l.description)}</p><p class="muted">الحق المعروض: ${safe(l.right)} · ${safe(l.author)}</p>${btn('عرض التفاصيل',`listing:${l.id}`,true)}${memberTools('listings',l)}</div>`).join('')||empty('لا توجد عروض بعد.')}`}
+           function memberTools(kind,item){return user&&item.authorId!==user.uid?`${btn('مراسلة',`messageAuthor:${item.authorId}`,true)}${btn('إبلاغ',`report:${kind}:${item.id}`,true)}${btn('حظر العضو عندي',`block:${item.authorId}`,true)}`:'';}
+          @@ -111,7 +129,7 @@
+            if(memberProfile?.status==='suspended')return identity+notice('حسابك موقوف مؤقتًا حتى '+new Date(memberProfile.suspendedUntil).toLocaleString('ar')+' — '+safe(memberProfile.suspensionReason||'راجع الإدارة')+'. أعمالك وعداداتك محفوظة.');
+            if(memberProfile?.status==='banned')return identity+notice('الحساب محظور نهائيًا بعد مراجعة الإدارة. السبب: '+safe(memberProfile.banReason||'مخالفة قواعد المجتمع'));
+            if(memberProfile?.status!=='active'||memberProfile?.termsVersion!==TERMS_VERSION)return identity+`<div class="card"><h3>أكمل تفعيل عضويتك</h3>${enrollmentForm(memberProfile)}${btn('حفظ النوع والموافقة','enroll')}</div>`;
+          - return `<h2>حسابي</h2>${identity}<div class="card"><h3>إعدادات حسابك</h3><img src="${safe(user.photoURL||logo)}" alt="صورتك الشخصية" style="width:70px;height:70px;border-radius:50%;object-fit:cover"><label for="profilePhoto">تغيير الصورة الشخصية</label><input class="field" id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp">${btn('حفظ الصورة','saveProfilePhoto',true)}<p>استقبال الرسائل: ${messagePreferences.receive?'مفتوح':'مغلق'}</p>${btn(messagePreferences.receive?'إغلاق المراسلة':'السماح بمراسلتي','toggleMessages',true)}</div><div class="card">${myCounterHTML()}</div><section id="accountMessages">${messages()}</section><div class="card"><h3>الأعضاء المحظورون عندك</h3>${[...blockedUsers].map(id=>`<p>${safe(id)} ${btn('إلغاء الحظر',`unblock:${id}`,true)}</p>`).join('')||'<p>لا يوجد.</p>'}</div>${communityRules()}`;
+          + return `<h2>حسابي</h2>${identity}${window.MIRAA_HAS_INCOMING?btn('متابعة الفيديو المستلَم','receiveVideoLink'):''}<div class="card"><h3>إعدادات حسابك</h3><img src="${safe(user.photoURL||logo)}" alt="صورتك الشخصية" style="width:70px;height:70px;border-radius:50%;object-fit:cover"><label for="profilePhoto">تغيير الصورة الشخصية</label><input class="field" id="profilePhoto" type="file" accept="image/jpeg,image/png,image/webp">${btn('حفظ الصورة','saveProfilePhoto',true)}<p>استقبال الرسائل: ${messagePreferences.receive?'مفتوح':'مغلق'}</p>${btn(messagePreferences.receive?'إغلاق المراسلة':'السماح بمراسلتي','toggleMessages',true)}</div><div class="card">${myCounterHTML()}</div><section id="accountMessages">${messages()}</section><div class="card"><h3>الأعضاء المحظورون عندك</h3>${[...blockedUsers].map(id=>`<p>${safe(id)} ${btn('إلغاء الحظر',`unblock:${id}`,true)}</p>`).join('')||'<p>لا يوجد.</p>'}</div>${communityRules()}`;
+           }
+ 
+           async function communityCall(name,payload){if(['startDailyGame','flipDailyCard','enterChessTournament','checkInChessGame','moveChessPiece','resignChessGame','enterCompetition','voteCompetition','reviewCompetitionEntry','reportConversation'].includes(name)){const result=await communityRequest(name,payload,user);if(!name.includes('Daily'))refreshCommunity();return result;}return launchCall(fire,user,name,payload);}
+          @@ -267,7 +285,7 @@
+            if(op==='dailyFlip'){if(!need()||dailyBusy||!dailyBoard)return;dailyBusy=true;try{dailyBoard=await communityCall('flipDailyCard',{index:Number(v),revision:dailyBoard.revision});}catch(e){say(e.message);}finally{dailyBusy=false;}if(section==='games')render();return;}
+            if(op==='audioFilter'){audioFilter=v;render();return;}
+            if(op==='likeVideo'){if(!need())return;try{await communityCall('toggleVideoLike',{videoId:v});say('تم تسجيل إعجابك مرة واحدة لهذا الفيديو');}catch(e){say(e.message);}return;}
+          - if(op==='shareVideo'){if(!need())return;const video=data.videos.find(x=>x.id===v);if(video)openVideoShare(video,{user,logo});return;}
+          + if(op==='shareVideo'){if(!need())return;const video=data.videos.find(x=>x.id===v);if(video){if(!bunnyEmbed(video.url)&&incomingPlayer(video.url)){const link='https://hatemamany-wq.github.io/Miraa/#video='+encodeURIComponent(video.id);try{const share={title:video.title,text:video.title+' — مرآة',url:link};if(window.MIRAA_SHARE_LINK)await window.MIRAA_SHARE_LINK(share);else if(navigator.share)await navigator.share(share);else{await navigator.clipboard.writeText(link);say('تم نسخ رابط الفيديو في مرآة');}}catch(e){if(e.name!=='AbortError')say('تعذرت مشاركة الرابط');}}else openVideoShare(video,{user,logo});}return;}
+            if(op==='reportConversation'){if(!need())return;const reason=prompt('سبب البلاغ عن المحادثة');if(!reason?.trim())return;try{await communityCall('reportConversation',{conversationId:v,reason,operationId:crypto.randomUUID()});say('تم حفظ نسخة من المحادثة مع البلاغ للمراجعة');}catch(e){say(e.message);}return;}
+            if(op==='reply'){if(!need())return;replyTo=v;$('#comment').placeholder='ردك على القارئ — تكفي كلمة شكرا';$('#replyHint').textContent='رد على تعليق محدد — '+v;$('#comment').focus();return;}
+            if(op==='messageAuthor'){if(!need())return;go('messages');$('#messageRecipient').value=v;return;}
+          @@ -334,5 +352,6 @@
+           }
+           window.addEventListener('DOMContentLoaded',()=>installIncomingShare({
+            onPause:()=>document.querySelectorAll('video,audio').forEach(v=>v.pause()),
+          + onPublish:publishIncomingVideo,
+            onFile:(file,{title,onAccepted})=>{incomingVideoFile=file;incomingVideoTitle=title;incomingVideoAccepted=onAccepted;if(!mediaNeed())return;go('videos','uploadVideo');}
+           }),{once:true});
+          --- a/video-feed.js
+          +++ b/video-feed.js
+          @@ -1,3 +1,4 @@
+          +import {incomingPlayer} from './incoming-share.js?v=publish1';
+           export function bunnyFileChoices(value){
+            try{
+             const u=new URL(value),m=u.pathname.match(/^\/(?:play|embed)\/853352\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})\/?$/i);
+          @@ -11,18 +12,19 @@
+            const feed=root.querySelector('.video-feed');if(!feed)return ()=>{};
+            const cards=[...feed.querySelectorAll('.video-card')];if(!cards.length)return ()=>{};
+            const clips=cards.map(card=>{
+          -     const m=card.querySelector('iframe.bunny-player,video'),original=m?.dataset.feedSrc||m?.getAttribute('src')||'',embedded=m?.tagName==='IFRAME',choices=embedded?bunnyFileChoices(original):[];
+          -     const clip={card,src:choices[0]||original,bunny:embedded&&!choices.length,original,choices,quality:0,id:m?.dataset.videoId||card.querySelector('[data-action^="shareVideo:"]')?.dataset.action.slice(11)||''};m?.remove();return clip;
+          +     const m=card.querySelector('iframe.bunny-player,iframe.external-player,video'),original=m?.dataset.feedSrc||m?.getAttribute('src')||'',embedded=m?.tagName==='IFRAME',external=m?.classList.contains('external-player')&&incomingPlayer(m.dataset.sourceUrl)?.src===original,choices=embedded&&!external?bunnyFileChoices(original):[];
+          +     const clip={card,src:choices[0]||original,bunny:embedded&&!external&&!choices.length,external,original,choices,quality:0,id:m?.dataset.videoId||card.querySelector('[data-action^="shareVideo:"]')?.dataset.action.slice(11)||''};m?.remove();return clip;
+               });
+            let current=-1,dead=false,raf=0,wantSound=false,blocked=false,serial=0,queuedAdvance=null;
+            const active=()=>!dead&&!document.hidden&&window.MIRAA_NATIVE_ACTIVE!==false&&!window.MIRAA_AD_OPEN&&!window.MIRAA_SHARE_OPEN;
+            const button=document.createElement('button');button.type='button';button.className='feed-sound';feed.before(button);
+            const label=()=>{button.textContent=blocked?'🔇 اضغط لتشغيل الصوت':wantSound?'🔊 كتم الصوت':'🔇 تشغيل الصوت';button.setAttribute('aria-label',button.textContent);};label();
+            const slots=Array.from({length:Math.min(2,cards.length)},()=>{const el=document.createElement('div');el.className='feed-player-slot';feed.append(el);return {el,index:-1,version:0,ready:false,iframe:null,video:null,src:'',fallback:false};});
+          - const send=(s,method,value,listener)=>{if(!s.iframe||!s.ready)return;const msg={context:'player.js',version:'0.0.11',method};if(value!==undefined)msg.value=value;if(listener)msg.listener=listener;s.iframe.contentWindow?.postMessage(JSON.stringify(msg),BUNNY_ORIGIN);};
+          - const pause=s=>{if(s.video&&!s.video.hidden)s.video.pause();send(s,'pause');};
+          + const send=(s,method,value,listener)=>{if(!s.iframe||!s.ready||!clips[s.index]?.bunny)return;const msg={context:'player.js',version:'0.0.11',method};if(value!==undefined)msg.value=value;if(listener)msg.listener=listener;s.iframe.contentWindow?.postMessage(JSON.stringify(msg),BUNNY_ORIGIN);};
+          + const pause=s=>{if(s.video&&!s.video.hidden)s.video.pause();if(clips[s.index]?.external)s.iframe?.removeAttribute('src');else send(s,'pause');};
+            const play=s=>{if(!s||!active()||s.index!==current)return;const audible=wantSound&&!s.fallback;
+          -  if(clips[s.index].bunny){send(s,audible?'unmute':'mute');send(s,'play');}
+          +  if(clips[s.index].external){if(s.iframe&&s.iframe.getAttribute('src')!==s.src)s.iframe.src=s.src;}
+          +  else if(clips[s.index].bunny){send(s,audible?'unmute':'mute');send(s,'play');}
+             else if(s.video){s.video.muted=!audible;const version=s.version;s.video.play()?.catch(()=>{if(dead||s.version!==version||s.index!==current)return;if(audible){s.fallback=true;blocked=true;label();play(s);}else{blocked=true;label();}});}
+            };
+            const position=s=>{if(s.index<0)return;const card=cards[s.index];s.el.style.top=card.offsetTop+'px';s.el.style.height=card.offsetHeight+'px';s.el.style.opacity=s.index===current?'1':'0';s.el.style.pointerEvents=s.index===current?'auto':'none';s.el.setAttribute('aria-hidden',String(s.index!==current));if(s.iframe)s.iframe.tabIndex=s.index===current?0:-1;if(s.video)s.video.tabIndex=s.index===current?0:-1;};
+          @@ -30,7 +32,13 @@
+            function advance(s){if(!active()||s.index!==current)return;const next=(current+1)%cards.length;if(next===current){if(clips[current].bunny)send(s,'setCurrentTime',0);else s.video.currentTime=0;play(s);return;}activate(next);feed.scrollTo({top:cards[next].offsetTop,behavior:'instant'});}
+            function assign(s,index){
+             if(s.index===index)return;pause(s);s.index=index;s.version++;s.ready=false;s.fallback=false;s.token='miraa-'+(++serial);const clip=clips[index];position(s);
+          -  if(clip.bunny){
+          +  if(clip.external){
+          +   if(s.video){s.video.pause();s.video.removeAttribute('src');s.video.load();s.video.hidden=true;}
+          +   if(s.iframe){s.iframe.remove();s.iframe=null;}
+          +   s.iframe=document.createElement('iframe');s.iframe.className='external-player';s.iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';s.iframe.allowFullscreen=true;s.iframe.referrerPolicy='strict-origin-when-cross-origin';s.iframe.setAttribute('sandbox','allow-scripts allow-same-origin allow-presentation allow-popups allow-popups-to-escape-sandbox');s.iframe.title=clip.card.querySelector('.video-title')?.textContent||'فيديو مشارَك';s.iframe.style.cssText='display:block;width:100%;height:100%;border:0;background:#000';s.el.append(s.iframe);s.src=clip.src;s.ready=true;
+          +  }else if(clip.bunny){
+          +   if(s.iframe?.classList.contains('external-player')){s.iframe.remove();s.iframe=null;}
+          +
+              if(s.video){s.video.pause();s.video.removeAttribute('src');s.video.load();s.video.hidden=true;}
+              if(!s.iframe){s.iframe=document.createElement('iframe');s.iframe.className='bunny-player';s.iframe.allow='autoplay; encrypted-media; fullscreen; picture-in-picture';s.iframe.allowFullscreen=true;s.iframe.referrerPolicy='strict-origin-when-cross-origin';s.iframe.loading='eager';s.el.append(s.iframe);}
+              const u=new URL(clip.src);u.searchParams.set('autoplay','false');u.searchParams.set('muted','true');u.searchParams.set('preload','true');u.searchParams.set('loop','false');u.searchParams.set('miraaSlot',s.token);
+          @@ -51,7 +59,7 @@
+             position(s);
+            }
+            function activate(index){
+          -  if(dead||index===current)return;slots.forEach(pause);current=index;blocked=false;label();
+          +  if(dead||index===current)return;slots.forEach(pause);current=index;blocked=false;label();button.hidden=!!clips[index].external;
+             const chosen=slots.find(s=>s.index===index)||slots.find(s=>s.index!==(index+1)%cards.length)||slots[0];assign(chosen,index);position(chosen);play(chosen);
+             if(cards.length>1){const neighbour=slots.find(s=>s!==chosen);assign(neighbour,(index+1)%cards.length);}
+             slots.forEach(position);
+          --- a/index.html
+          +++ b/index.html
+          @@ -218,4 +218,4 @@
+           .video-feed .video-brand img{display:block;width:36px;height:36px;object-fit:cover;border-radius:8px;flex-shrink:0;}
+           .video-feed .video-brand span{display:block;max-width:140px;font-size:12px;line-height:1.3;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}
+ 
+          -</style><link rel="preconnect" href="https://player.mediadelivery.net"></head><body><header class="top"><img class="logo" src="assets/miraa-logo.jpg" alt="شعار مرآة"><div><div class="brand">مرآة</div><div class="muted">اقرأ واحكي وشارك إبداعك</div></div><div class="grow"></div><button id="back" class="back hidden">↩ رجوع</button></header><main id="app" class="shell"></main><footer class="shell muted" aria-label="الدعم والخصوصية"><a href="support.html">الدعم</a> · <a href="privacy.html">الخصوصية</a> · <a href="delete-account.html">حذف الحساب</a></footer><nav id="tabs" class="tabs"></nav><script src="launch-config.js"></script><script src="firebase-config.js"></script><script type="module" src="app.js?v=receive-player1"></script></body></html>
+          +</style><link rel="preconnect" href="https://player.mediadelivery.net"></head><body><header class="top"><img class="logo" src="assets/miraa-logo.jpg" alt="شعار مرآة"><div><div class="brand">مرآة</div><div class="muted">اقرأ واحكي وشارك إبداعك</div></div><div class="grow"></div><button id="back" class="back hidden">↩ رجوع</button></header><main id="app" class="shell"></main><footer class="shell muted" aria-label="الدعم والخصوصية"><a href="support.html">الدعم</a> · <a href="privacy.html">الخصوصية</a> · <a href="delete-account.html">حذف الحساب</a></footer><nav id="tabs" class="tabs"></nav><script src="launch-config.js"></script><script src="firebase-config.js"></script><script type="module" src="app.js?v=receive-publish1"></script></body></html>
+          --- /dev/null
+          +++ b/tests/incoming-publish.test.cjs
+          @@ -0,0 +1,11 @@
+          +const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('fs'),vm=require('vm');
+          +test('incoming publishing creates without reading missing documents and verifies retries without duplicates',async()=>{
+          +const source=fs.readFileSync(require('path').join(__dirname,'../app.js'),'utf8'),start=source.indexOf('async function publishIncomingVideo('),end=source.indexOf('\nfunction videos()',start);
+          +let allowed=true,writes=0,reads=0,stored=null;
+          +const ctx={mediaNeed:()=>allowed,incomingPlayer:()=>({provider:'test'}),user:{uid:'member',displayName:'Member'},fire:{},doc:(_,kind,id)=>({kind,id}),publicationFields:()=>({moderationStatus:'published',ageRating:'general'}),serverTimestamp:()=>42,setDoc:async(_,item)=>{writes++;if(stored)throw Error('update denied');stored=item;},getDoc:async()=>{reads++;return {exists:()=>!!stored,data:()=>stored}},data:{videos:[]},location:{},render:()=>{},encodeURIComponent};vm.createContext(ctx);vm.runInContext(source.slice(start,end)+';this.publish=publishIncomingVideo',ctx);
+          +const item={url:'https://www.facebook.com/reel/123',operationId:'12345678-1234-1234-1234-123456789012'};
+          +allowed=false;assert.equal((await ctx.publish(item)).needsAccount,true);assert.equal(writes,0);
+          +allowed=true;assert.equal((await ctx.publish(item)).published,true);assert.equal(reads,0);assert.equal(ctx.data.videos.length,1);assert.equal(ctx.location.hash,'video='+item.operationId);
+          +assert.equal((await ctx.publish(item)).published,true);assert.equal(reads,1);assert.equal(ctx.data.videos.length,1);
+          +stored={...stored,moderationStatus:'hidden'};await assert.rejects(ctx.publish(item),/update denied/);
+          +});
+          MIRAA_PATCH
+          if ! git apply --reverse --check /tmp/miraa-publish.patch 2>/dev/null; then
+            git apply --check /tmp/miraa-publish.patch
+            git apply /tmp/miraa-publish.patch
+          fi
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - name: Save received video publishing
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add incoming-share.js app.js video-feed.js index.html tests/incoming-publish.test.cjs public
+          if ! git diff --cached --quiet; then
+            git commit -m 'Publish received video links in the Miraa feed'
+            git push origin HEAD:main
+          fi
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: public
+      - uses: actions/deploy-pages@v4
+        id: deploy
