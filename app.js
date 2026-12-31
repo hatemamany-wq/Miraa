@@ -1,4 +1,4 @@
-import {installIncomingShare} from './incoming-share.js';
+import {installIncomingShare} from './incoming-share.js?v=player1';
 import {openVideoShare,linkedVideo} from './video-share.js?v=brand2';
 import {setAdPlacement} from './ad-policy.js?v=ads1';
 import {mountVideoFeed} from './video-feed.js?v=wide1';
